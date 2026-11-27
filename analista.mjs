@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
 import {
   DEFAULTS, CAMPOS_META, mezclar, hoyAR, horaAR, sumarDias, lunesDe, diaSemana,
-  analizar, gananciaSemana, resumen, numerosParaIA,
+  analizar, gananciaSemana, gananciaSemanaReal, ventasReales, resumen, numerosParaIA,
 } from './calculos.mjs';
 
 const env = process.env;
@@ -184,6 +184,23 @@ async function principal() {
     filas = null;
   }
 
+  // 2b) ventas reales de Impultienda (si el buzón está instalado)
+  let ventas = null, ventasDesde = null;
+  if (!SIMULACRO) {
+    try {
+      ventas = await sb('GET', `ventas?estado=eq.aprobada&prueba=is.false&aprobada_en=gte.${sumarDias(hoy, -16)}T00:00:00Z&select=order_id,aprobada_en,total,moneda,pais,producto,utm_id,es_post_compra&limit=5000`);
+      const primero = (await sb('GET', 'ventas_eventos?prueba=is.false&select=recibido_en&order=recibido_en.asc&limit=1'))[0];
+      ventasDesde = primero ? hoyAR(new Date(primero.recibido_en)) : hoy;
+      log(`Impultienda: ${ventas.length} ventas aprobadas en los últimos 16 días.`);
+    } catch (e) {
+      ventas = null;
+      log('Impultienda: todavía no está conectada (o no se pudo leer).');
+    }
+  } else if (env.VENTAS_ARCHIVO) {
+    ventas = JSON.parse(fs.readFileSync(env.VENTAS_ARCHIVO, 'utf8'));
+    ventasDesde = env.VENTAS_DESDE || null;
+  }
+
   // 3) cálculos y reglas
   let a = null;
   if (filas) {
@@ -192,6 +209,7 @@ async function principal() {
       presupuestosPrevios: previos.filter((r) => r.fecha !== hoy).map((r) => ({ fecha: r.fecha, presupuestos: r.presupuestos })),
       escalarEstaSemana,
     });
+    if (ventas) a.reales = ventasReales(ventas, cfg, { hoy, desde: ventasDesde });
     log(`Reglas: ${a.alertas.length} alertas.`);
     logPrivado(resumen(a));
   }
@@ -237,7 +255,12 @@ async function principal() {
   // 5) scorecard: semana anterior completa (si la corregiste a mano, no la toca)
   if (filas) {
     const lunesAnterior = sumarDias(lunesDe(hoy), -7);
-    const g = gananciaSemana(filas, cfg, lunesAnterior);
+    let g = gananciaSemana(filas, cfg, lunesAnterior);
+    let fuenteScorecard = 'Meta';
+    if (ventas && ventasDesde && ventasDesde <= lunesAnterior) {
+      g = gananciaSemanaReal(ventas, cfg, lunesAnterior, g.gasto);   // ventas reales de Argentina − gasto de Meta
+      fuenteScorecard = 'ventas reales';
+    }
     const cargas = [[cfg.metricas.ganancia_semana, g.ganancia], [cfg.metricas.ganancia_diaria, g.diaria]];
     let cargadas = 0;
     for (const [nombre, valor] of cargas) {
@@ -251,7 +274,7 @@ async function principal() {
       logPrivado(`  Scorecard semana ${lunesAnterior}: ${nombre} = ${valor}`);
       cargadas++;
     }
-    log(`Scorecard: ${cargadas} números de la semana del ${lunesAnterior} cargados.`);
+    log(`Scorecard: ${cargadas} números de la semana del ${lunesAnterior} cargados (con ${fuenteScorecard}).`);
   }
 
   // 6) consejo del día

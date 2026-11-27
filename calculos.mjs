@@ -308,13 +308,60 @@ export function analizar(filasMeta, cfgEntrada, opciones = {}) {
   return { cfg, hoy, ayer, cuenta, productos, campanas, anuncios, alertas, revision, presupuestos, filas: filas.length };
 }
 
+// --- ventas reales (Impultienda): fecha en hora de Argentina
+export const fechaAR = (ts) => hoyAR(new Date(ts));
+export function ventasReales(ventas, cfgEntrada, opciones = {}) {
+  const cfg = mezclar(DEFAULTS, cfgEntrada || {});
+  const hoy = opciones.hoy || hoyAR();
+  const ayer = sumarDias(hoy, -1);
+  const neto = 1 - cfg.comision;
+  const filas = (ventas || []).filter((v) => v.aprobada_en).map((v) => ({
+    fecha: fechaAR(v.aprobada_en), total: Number(v.total) || 0, moneda: v.moneda || 'USD',
+    argentina: String(v.pais || '').toUpperCase() === 'AR',
+    producto: producto(String(v.producto || ''), cfg), utm_id: v.utm_id ? String(v.utm_id) : null,
+    post: !!v.es_post_compra,
+  }));
+  const rangoDe = (a, b) => { const out = new Set(); for (let d = a; d <= b; d = sumarDias(d, 1)) out.add(d); return out; };
+  const ventanas = { ayer: rangoDe(ayer, ayer), ultimos_7: rangoDe(sumarDias(ayer, -6), ayer), anteriores_7: rangoDe(sumarDias(ayer, -13), sumarDias(ayer, -7)) };
+  const resumir = (fs) => {
+    const ordenes = fs.filter((f) => !f.post).length;
+    const valor = fs.reduce((s, f) => s + f.total, 0);
+    return { ventas: ordenes, upsells_post_compra: fs.length - ordenes, valor: r2(valor), ticket: r2(ordenes ? valor / ordenes : null), neto_despues_comision: r2(valor * neto) };
+  };
+  const out = { desde: opciones.desde || null, monedas: [...new Set(filas.map((f) => f.moneda))], argentina: {}, resto_del_mundo: {}, por_producto: {}, por_campana_7: {} };
+  for (const [k, dias] of Object.entries(ventanas)) {
+    const en = filas.filter((f) => dias.has(f.fecha));
+    out.argentina[k] = resumir(en.filter((f) => f.argentina));
+    out.resto_del_mundo[k] = resumir(en.filter((f) => !f.argentina));
+    for (const p of new Set(en.map((f) => f.producto))) {
+      out.por_producto[p] = out.por_producto[p] || {};
+      out.por_producto[p][k] = resumir(en.filter((f) => f.producto === p));
+    }
+  }
+  for (const f of filas.filter((x) => ventanas.ultimos_7.has(x.fecha) && x.utm_id)) {
+    const c = (out.por_campana_7[f.utm_id] = out.por_campana_7[f.utm_id] || { ventas: 0, valor: 0 });
+    if (!f.post) c.ventas++; c.valor = r2(c.valor + f.total);
+  }
+  // cobertura: si el buzón empezó a recibir después del inicio de una ventana, esa ventana está incompleta
+  out.cobertura = Object.fromEntries(Object.entries(ventanas).map(([k, dias]) => [k, !out.desde || out.desde <= [...dias][0] ? 'completa' : 'parcial (el buzón empezó el ' + out.desde + ')']));
+  return out;
+}
+export function gananciaSemanaReal(ventas, cfgEntrada, lunes, gastoMeta) {
+  const cfg = mezclar(DEFAULTS, cfgEntrada || {});
+  const dias = new Set(); for (let d = lunes; d <= sumarDias(lunes, 6); d = sumarDias(d, 1)) dias.add(d);
+  const valor = (ventas || []).filter((v) => v.aprobada_en && dias.has(fechaAR(v.aprobada_en)) && String(v.pais || '').toUpperCase() === 'AR')
+    .reduce((s, v) => s + (Number(v.total) || 0), 0);
+  const ganancia = r2(valor * (1 - cfg.comision) - (gastoMeta || 0) * (1 + (cfg.costo_conversion || 0)));
+  return { semana: lunes, ganancia, diaria: r2(ganancia / 7), valor: r2(valor) };
+}
+
 // --- ganancia de una semana completa (lunes a domingo) para el scorecard
 export function gananciaSemana(filasMeta, cfgEntrada, lunes) {
   const cfg = mezclar(DEFAULTS, cfgEntrada || {});
   const dias = new Set(rango(lunes, sumarDias(lunes, 6)));
   const fs = normalizar(filasMeta, cfg).filter((f) => dias.has(f.fecha));
   const m = metricas(fs, cfg);
-  return { semana: lunes, ganancia: m.ganancia, diaria: r2(m.ganancia / 7), dias_con_datos: new Set(fs.map((f) => f.fecha)).size };
+  return { semana: lunes, ganancia: m.ganancia, diaria: r2(m.ganancia / 7), gasto: m.gasto, dias_con_datos: new Set(fs.map((f) => f.fecha)).size };
 }
 
 // --- resumen en texto (sin IA, siempre disponible)
@@ -326,6 +373,15 @@ export function resumen(a) {
   if (prods.length) {
     out.push('', 'Por producto (7 días):');
     for (const [p, d] of prods) out.push(`• ${p}: gasto ${usd(d.d7.gasto)} · ${d.d7.ventas} ventas · ticket ${usd(d.d7.ticket)} · CPA ${usd(d.d7.cpa)} (equilibrio ${usd(d.d7.cpa_equilibrio)}) · ganancia ${usd(d.d7.ganancia)}`);
+  }
+  if (a.reales) {
+    const R = a.reales, ar = R.argentina, mu = R.resto_del_mundo;
+    out.push('', 'Ventas reales (Impultienda):');
+    out.push(`• Argentina · ayer: ${ar.ayer.ventas} ventas por ${usd(ar.ayer.valor)} · 7 días: ${ar.ultimos_7.ventas} por ${usd(ar.ultimos_7.valor)} (ticket ${usd(ar.ultimos_7.ticket)})`);
+    if (mu.ultimos_7.ventas || mu.ayer.ventas) out.push(`• Resto del mundo · ayer: ${mu.ayer.ventas} ventas por ${usd(mu.ayer.valor)} · 7 días: ${mu.ultimos_7.ventas} por ${usd(mu.ultimos_7.valor)}`);
+    const realAR7 = (ar.ultimos_7.valor || 0) * (1 - a.cfg.comision) - (a.cuenta.d7.gasto || 0) * (1 + (a.cfg.costo_conversion || 0));
+    out.push(`• Ganancia neta real Argentina 7 días: ${usd(realAR7)} (contra ${usd(a.cuenta.d7.ganancia)} según Meta) · Meta se atribuye ${a.cuenta.d7.ventas} compras y hubo ${ar.ultimos_7.ventas + mu.ultimos_7.ventas} ventas reales`);
+    if (R.cobertura.ultimos_7 !== 'completa') out.push(`  (ojo: ${R.cobertura.ultimos_7})`);
   }
   out.push('', a.alertas.length ? `Alertas: ${a.alertas.map((x) => x.nombre_regla).join(', ')}.` : 'Sin alertas hoy.');
   return out.join('\n');
@@ -344,5 +400,10 @@ export function numerosParaIA(a) {
       .map((x) => ({ nombre: x.nombre, campana: x.campana, producto: x.producto, parte_del_gasto: x.share, ultimos_7: recorte(x.d7) })),
     alertas: a.alertas.map((x) => ({ regla: x.nombre_regla, accion: x.titulo, numero: x.disparador, plata_en_juego: x.monto, urgente: x.urgente })),
     revision_semanal: diaSemana(a.hoy) === 1 ? a.revision : undefined,
+    ventas_reales_impultienda: a.reales ? {
+      nota: 'Ventas reales cobradas (Impultienda), por fecha de pago, en USD. Las compras de "cuenta"/"campanas" son las que se atribuye Meta. Si "cobertura" dice parcial, ese período está incompleto.',
+      ...a.reales,
+      por_campana_7: Object.fromEntries(Object.entries(a.reales.por_campana_7).map(([id, v]) => [(a.campanas[id] || {}).nombre || 'campaña ' + id, { ...v, gasto_meta_7: (a.campanas[id] || { d7: {} }).d7.gasto ?? null, cpa_real: (a.campanas[id] && v.ventas) ? r2(a.campanas[id].d7.gasto / v.ventas) : null }])),
+    } : undefined,
   };
 }

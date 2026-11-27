@@ -51,6 +51,7 @@ const ICON = {
   equipo: '<circle cx="9" cy="8" r="3.5"/><path d="M2 21c0-3.9 3.1-7 7-7s7 3.1 7 7"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M22 21c0-3-1.8-5.6-4.5-6.6"/>',
   ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   registro: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  ventas: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L22 7H6"/>',
   mas: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
   lapiz: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
@@ -62,6 +63,7 @@ const VISTAS = {
   reset: { t: 'Reset semanal', admin: true },
   rocas: { t: 'Rocas' },
   scorecard: { t: 'Números' },
+  ventas: { t: 'Ventas', admin: true },
   tareas: { t: 'Tareas' },
   ideas: { t: 'Ideas' },
   vision: { t: 'Visión' },
@@ -112,6 +114,8 @@ function crearSupabase(cfg) {
         sb.from('config_analista').select('*'),
         sb.from('cerebro').select('*'),
       ]);
+      const ven = await sb.from('ventas').select('order_id,order_number,estado,prueba,creada_en,aprobada_en,total,moneda,pais,producto,es_post_compra,utm_campaign,utm_id,tienda,actualizado_en').order('actualizado_en', { ascending: false }).limit(1500);
+      out.ventas = ven.error ? null : ven.data;
       out.reportes_diarios = rep.error ? [] : rep.data; out.config_analista = cfg.error ? [] : cfg.data; out.cerebro = cer.error ? [] : cer.data;
       return out;
     },
@@ -525,6 +529,39 @@ function formCerebro() {
   const ta = document.querySelector('#modal-raiz textarea'); if (ta) ta.style.minHeight = '50vh';
 }
 
+/* ---------- Ventas reales (Impultienda) ---------- */
+const fechaHoraAR = (ts) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(ts));
+function productoDe(nombre) {
+  const c = String(nombre || '').toUpperCase();
+  for (const p of cfgAnalista().productos || []) {
+    const si = (p.contiene || []).some(x => x && c.includes(String(x).toUpperCase()));
+    const no = (p.no_contiene || []).some(x => x && c.includes(String(x).toUpperCase()));
+    if (si && !no) return p.nombre;
+  }
+  return nombre || 'Otro';
+}
+function vistaVentas() {
+  if (S.db.ventas == null) return `<div class="cabecera"><div><h1>Ventas</h1></div></div><div class="vacio">Todavía no está instalada la conexión con Impultienda (falta correr <b>05_ventas_impultienda.sql</b> en Supabase).</div>`;
+  const h = hoyISO(), ayer = sumarDias(h, -1), desde7 = sumarDias(h, -6);
+  const ok = S.db.ventas.filter(v => v.estado === 'aprobada' && !v.prueba && v.aprobada_en).map(v => ({ ...v, dia: fechaHoraAR(v.aprobada_en) }));
+  const sum = (fs) => ({ n: fs.filter(v => !v.es_post_compra).length, usd: fs.reduce((t, v) => t + (Number(v.total) || 0), 0) });
+  const caja = (titulo, fs) => { const a = sum(fs.filter(v => String(v.pais).toUpperCase() === 'AR')), r = sum(fs.filter(v => String(v.pais).toUpperCase() !== 'AR'));
+    return `<div class="card fondo"><div class="grupo-titulo" style="margin:0">${titulo}</div><div><span class="num">${esc(fmtNum(a.usd + r.usd, 'USD'))}</span> <span class="muted">· ${a.n + r.n} ventas</span></div>
+      <div class="small muted">Argentina: ${a.n} · ${esc(fmtNum(a.usd, 'USD'))}${r.n ? ` · Resto del mundo: ${r.n} · ${esc(fmtNum(r.usd, 'USD'))}` : ''}</div></div>`; };
+  const de7 = ok.filter(v => v.dia >= desde7);
+  const prods = {}; de7.forEach(v => { const p = v.es_post_compra ? 'Upsells post-compra' : productoDe(v.producto); prods[p] = prods[p] || []; prods[p].push(v); });
+  const ESTADO = { aprobada: ['ok', 'Aprobada'], pendiente: ['', 'Pendiente'], abandonada: ['warn', 'Abandonada'], rechazada: ['bad', 'Rechazada'], reembolsada: ['bad', 'Reembolsada'], contracargo: ['bad', 'Contracargo'] };
+  const ultimas = S.db.ventas.slice(0, 40);
+  return `
+  <div class="cabecera"><div><h1>Ventas</h1><p class="muted small">Ventas reales que avisa Impultienda, en USD y hora de Argentina. El analista las compara con lo que se atribuye Meta.</p></div></div>
+  ${S.db.ventas.length ? '' : '<div class="aviso" style="margin-bottom:14px"><span><b>Todavía no llegó ningún aviso.</b> Cuando cargues el webhook en Impultienda, tocá su botón “Probar”: tiene que aparecer acá una venta marcada como prueba.</span></div>'}
+  <div class="grid g3">${caja('Hoy', ok.filter(v => v.dia === h))}${caja('Ayer', ok.filter(v => v.dia === ayer))}${caja('Últimos 7 días', de7)}</div>
+  ${Object.keys(prods).length ? `<div class="seccion"><h2>Por producto · 7 días</h2></div><div class="card">${Object.entries(prods).sort((a, b) => sum(b[1]).usd - sum(a[1]).usd).map(([p, fs]) => { const x = sum(fs); return `<div class="reset-fila"><div class="info"><b style="font-weight:500">${esc(p)}</b></div><div>${p === 'Upsells post-compra' ? fs.length + ' upsells' : x.n + ' ventas'} · <b>${esc(fmtNum(x.usd, 'USD'))}</b>${x.n ? ` <span class="muted small">· ticket ${esc(fmtNum(Math.round(x.usd / x.n * 100) / 100, 'USD'))}</span>` : ''}</div></div>`; }).join('')}</div>` : ''}
+  <div class="seccion"><h2>Últimos movimientos</h2></div>
+  ${ultimas.length ? `<div class="card">${ultimas.map(v => `<div class="tarea"><div class="tarea-cuerpo"><div class="tarea-titulo">${esc(v.producto || 'Orden ' + (v.order_number || ''))}${v.es_post_compra ? ' <span class="chip">Upsell</span>' : ''} · <b>${esc(fmtNum(v.total, v.moneda === 'USD' || !v.moneda ? 'USD' : ''))}${v.moneda && v.moneda !== 'USD' ? ' ' + esc(v.moneda) : ''}</b></div>
+    <div class="tarea-meta"><span class="chip ${ESTADO[v.estado] ? ESTADO[v.estado][0] : ''}">${ESTADO[v.estado] ? ESTADO[v.estado][1] : esc(v.estado)}</span>${v.prueba ? '<span class="chip warn">Prueba</span>' : ''}<span class="chip">${esc(fmtHora(v.aprobada_en || v.creada_en || v.actualizado_en))}</span>${v.pais ? `<span class="chip">${esc(v.pais)}</span>` : ''}${v.utm_campaign ? `<span class="chip roca">📣 ${esc(v.utm_campaign)}</span>` : ''}</div></div></div>`).join('')}</div>` : '<div class="vacio">Sin movimientos todavía.</div>'}`;
+}
+
 let registroCache = null;
 function vistaRegistro() {
   if (!registroCache) { api.registro().then(r => { registroCache = r || []; render(); }).catch(e => toast(e.message)); return '<div class="vacio">Cargando…</div>'; }
@@ -591,7 +628,7 @@ function render() {
   const v = S.db.vision[0] || {};
   const vista = VISTAS[S.vista] && (!VISTAS[S.vista].admin || esAdmin()) ? S.vista : 'hoy';
   S.vista = vista;
-  const cuerpo = { hoy: vistaHoy, reset: vistaReset, rocas: vistaRocas, scorecard: vistaScorecard, tareas: vistaTareas, ideas: vistaIdeas, vision: vistaVision, equipo: vistaEquipo, ajustes: vistaAjustes, registro: vistaRegistro }[vista]();
+  const cuerpo = { hoy: vistaHoy, reset: vistaReset, rocas: vistaRocas, scorecard: vistaScorecard, tareas: vistaTareas, ideas: vistaIdeas, vision: vistaVision, equipo: vistaEquipo, ajustes: vistaAjustes, registro: vistaRegistro, ventas: vistaVentas }[vista]();
   const abajo = esAdmin() ? ['hoy', 'tareas', 'rocas', 'reset'] : ['hoy', 'tareas', 'rocas', 'ideas'];
   const demo = api.modo === 'demo' ? `<div class="demo-bar"><b>Modo prueba</b> · datos de ejemplo en este navegador · Ver como:
     <select data-act-change="verComo" aria-label="Ver como">${[['demo-malena', 'Malena (admin)'], ['demo-asistente', 'Asistente (equipo)']].map(([u, l]) => `<option value="${u}" ${api.usuarioActual() === u ? 'selected' : ''}>${l}</option>`).join('')}</select>

@@ -120,7 +120,7 @@ Todos los días a las 5:00 (hora de Argentina) un proceso en GitHub:
 **Cambiar reglas, umbrales, horario o el cerebro:** Ajustes → Analista diario de Meta.
 **Correrlo ahora:** GitHub → Actions → Analista diario → Run workflow.
 
-Archivos: `analista/` (el programa), `.github/workflows/analista-diario.yml` (el horario) y `supabase/04_analista_diario.sql` (las tablas nuevas).
+Archivos: `analista.mjs` y `calculos.mjs` (el programa), `.github/workflows/analista-diario.yml` (el horario) y `supabase/04_analista_diario.sql` (las tablas nuevas).
 
 **Secretos de GitHub que usa:** `WINDSOR_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY` (y `SUPABASE_URL`, que ya está).
 
@@ -128,7 +128,16 @@ Archivos: `analista/` (el programa), `.github/workflows/analista-diario.yml` (el
 
 > GitHub pausa los procesos programados de un repositorio público si pasan 60 días sin cambios en el repositorio, y te avisa por mail antes. Si pasa, entrá a Actions y tocá "Enable workflow".
 
-## 6. Lo que viene
+## 6. Ventas reales desde Impultienda
+
+Impultienda avisa cada venta al instante (webhook) a un "buzón" en Supabase (`supabase/functions/impultienda-webhook/index.ts`). El buzón verifica la firma de Impultienda, no duplica avisos y guarda cada orden en la tabla `ventas` (solo la ve la administradora).
+
+- **Pantalla Ventas:** hoy, ayer y 7 días (Argentina y resto del mundo), por producto y últimos movimientos.
+- **Analista diario:** compara ventas reales contra las compras que se atribuye Meta, calcula la ganancia neta real (ventas de Argentina × (1 − comisión) − gasto en Meta) y el CPA real por campaña (con el `utm_id` que trae cada venta).
+- **Scorecard:** cuando el buzón cubre la semana completa, la ganancia neta semanal se calcula con ventas reales; si no, con lo que reporta Meta.
+- Las pruebas del botón "Probar" de Impultienda quedan marcadas como **Prueba** y no cuentan en los números.
+
+## 7. Lo que viene
 - **Fase 3:** clientes y membresía, recordatorios en Google Calendar y tracker de hábitos de fin del día.
 
 ## Archivos

@@ -3,7 +3,7 @@
    funciona con estos datos de ejemplo guardados solo en este navegador.
    Imita los mismos permisos y reglas que la base real. */
 (function () {
-  const CLAVE = 'malenity-os-demo-v2';
+  const CLAVE = 'malenity-os-demo-v3';
   const TABLAS = ['personas','areas','vision','ideas','rocas','roca_semanas','metricas','valores','fondos','tareas'];
   const id = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2) + Date.now());
   const ahora = () => new Date().toISOString();
@@ -85,6 +85,14 @@
       ia: { activa: true, modelo: 'claude-opus-5-5', esfuerzo: 'medium' },
       reglas: { gasto_cortado: { activa: true, pct: 0.5 }, landing: { activa: true, caida: 0.5, min_visitas: 80 }, checkout: { activa: true, min_pct: 0.35, dias: 3, min_iniciados: 10 }, ticket: { activa: true, caida: 0.15, min_ventas: 3 }, sustraccion: { activa: true, gasto_min: 20, palabras_mofu: ['MOFU', 'MF'] }, ganador: { activa: true, cpa_ratio: 0.5, max_share: 0.25, min_ventas: 2 }, dependencia: { activa: true, share: 0.75, gasto_min_campana: 20 }, bajar: { activa: true, dias: 3 }, escalar: { activa: true, dia_semana: 1, subir: 0.2, dias_sin_cambios: 3 } } } }];
     db.cerebro = [{ id: 1, texto: '' }];
+    const ts = (dias, hora) => new Date(Date.now() - dias * 864e5 - hora * 36e5).toISOString();
+    db.ventas = [
+      { order_id: 'd1', order_number: 1001, estado: 'aprobada', prueba: false, aprobada_en: ts(0, 2), total: 19.9, moneda: 'USD', pais: 'AR', producto: "Girando l'Italia", es_post_compra: false, utm_campaign: 'girando-funnel', actualizado_en: ts(0, 2) },
+      { order_id: 'd2', order_number: 1002, estado: 'aprobada', prueba: false, aprobada_en: ts(0, 2), total: 9.9, moneda: 'USD', pais: 'AR', producto: 'Upsell audio', es_post_compra: true, utm_campaign: 'girando-funnel', actualizado_en: ts(0, 2) },
+      { order_id: 'd3', order_number: 1003, estado: 'aprobada', prueba: false, aprobada_en: ts(1, 5), total: 17.5, moneda: 'USD', pais: 'AR', producto: 'Inglés para viajar', es_post_compra: false, utm_campaign: null, actualizado_en: ts(1, 5) },
+      { order_id: 'd4', order_number: 1004, estado: 'abandonada', prueba: false, creada_en: ts(1, 8), total: 19.9, moneda: 'USD', pais: 'AR', producto: "Girando l'Italia", es_post_compra: false, actualizado_en: ts(1, 8) },
+      { order_id: 'd5', order_number: 1005, estado: 'aprobada', prueba: false, aprobada_en: ts(3, 1), total: 24, moneda: 'USD', pais: 'MX', producto: 'Italiano para viajar', es_post_compra: false, actualizado_en: ts(3, 1) },
+    ];
     db.reportes_diarios = [{ id: id(), fecha: hoy, estado: 'ok', creado_en: ahora(),
       texto: '**Cómo fue ayer:** (ejemplo) gastaste USD 45 y vendiste 4 ebooks, con USD 18 de ganancia neta; un poco por debajo de tu promedio de la semana.\n**Hoy:**\n1. Pausá el anuncio “Carrusel 2”: lleva 3 días con el CPA arriba del equilibrio.\n2. Seguí con el guion del anuncio de Italiano para viajar.',
       resumen: 'Ejemplo del modo prueba: acá van los números calculados en código (gasto, ventas, ganancia neta, CPA y CPA de equilibrio por producto).', numeros: {} }];
@@ -159,6 +167,7 @@
       const out = {};
       TABLAS.forEach(t => out[t] = clon(db[t]));
       out.reportes_diarios = vePlata() ? clon(db.reportes_diarios || []) : [];
+      out.ventas = esAdmin() ? clon(db.ventas || []) : [];
       out.config_analista = esAdmin() ? clon(db.config_analista || []) : [];
       out.cerebro = esAdmin() ? clon(db.cerebro || []) : [];
       if (!vePlata()) {
