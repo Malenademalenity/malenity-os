@@ -52,6 +52,9 @@ const ICON = {
   ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   registro: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   ventas: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L22 7H6"/>',
+  asistente: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/>',
+  enviar: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
   flecha: '<path d="M7 17 17 7M8 7h9v9"/>',
   mas: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
@@ -61,6 +64,7 @@ const icono = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 
 const VISTAS = {
   hoy: { t: 'Hoy' },
+  asistente: { t: 'Asistente' },
   reset: { t: 'Reset semanal', admin: true },
   rocas: { t: 'Rocas' },
   scorecard: { t: 'Números' },
@@ -637,6 +641,123 @@ function vistaVentas() {
     <div class="tarea-meta"><span class="chip ${ESTADO[v.estado] ? ESTADO[v.estado][0] : ''}">${ESTADO[v.estado] ? ESTADO[v.estado][1] : esc(v.estado)}</span>${v.prueba ? '<span class="chip warn">Prueba</span>' : ''}<span class="chip">${esc(fmtHora(v.aprobada_en || v.creada_en || v.actualizado_en))}</span>${v.pais ? `<span class="chip">${esc(v.pais)}</span>` : ''}${v.utm_campaign ? `<span class="chip roca">📣 ${esc(v.utm_campaign)}</span>` : ''}</div></div></div>`).join('')}</div>` : '<div class="vacio">Sin movimientos todavía.</div>'}`;
 }
 
+/* ---------- Asistente (chat) ---------- */
+const CHAT = { mensajes: null, enviando: false, error: '' };
+const claveChat = () => 'malenity-os-chat-' + (S.yo ? S.yo.id : '');
+function cargarChat() {
+  if (CHAT.mensajes && CHAT.dueno === claveChat()) return;
+  CHAT.dueno = claveChat();
+  try { CHAT.mensajes = JSON.parse(localStorage.getItem(claveChat()) || '[]'); } catch (e) { CHAT.mensajes = []; }
+}
+function guardarChat() { try { localStorage.setItem(claveChat(), JSON.stringify(CHAT.mensajes.slice(-60))); } catch (e) {} }
+function contextoAsistente() {
+  const h = hoyISO();
+  const ultimasSemanas = Array.from({ length: 4 }, (_, i) => sumarDias(lunesDe(h), -7 * i));
+  return {
+    hoy: h, dia_semana: fmt(h, { weekday: 'long' }), lunes_de_esta_semana: lunesDe(h), trimestre_actual: trimestreDe(h),
+    yo: { id: S.yo.id, nombre: S.yo.nombre, rol: S.yo.rol, puesto: S.yo.puesto },
+    vision: S.db.vision[0] ? { meta_mensual: S.db.vision[0].meta_mensual, meta_1_anio: S.db.vision[0].meta_1_anio, meta_3_anios: S.db.vision[0].meta_3_anios } : null,
+    personas: S.db.personas.map(p => ({ id: p.id, nombre: p.nombre, puesto: p.puesto, estado: p.estado })),
+    areas: areasActivas().map(a => ({ id: a.id, nombre: a.nombre, para_que: a.para_que })),
+    rocas: S.db.rocas.filter(r => r.estado === 'activa' || r.trimestre >= trimestreDe(h)).map(r => ({ id: r.id, titulo: r.titulo, se_cumple_si: r.se_cumple_si, trimestre: r.trimestre, estado: r.estado, responsable_id: r.responsable_id, area_id: r.area_id, deadline: r.deadline, rojos: rojosDe(r.id), avance_tareas: avanceRoca(r) + '%' })),
+    tareas_pendientes: S.db.tareas.filter(t => !t.hecha).sort(ordenTareas).slice(0, 250).map(t => ({ id: t.id, titulo: t.titulo, fecha: t.fecha, bloque: t.bloque, responsable_id: t.responsable_id, area_id: t.area_id, roca_id: t.roca_id, automatica: t.origen === 'automatica' || undefined })),
+    tareas_hechas_ultimos_7_dias: S.db.tareas.filter(t => t.hecha && t.hecha_en && t.hecha_en.slice(0, 10) >= sumarDias(h, -7)).slice(0, 80).map(t => ({ id: t.id, titulo: t.titulo })),
+    ideas_en_espera: S.db.ideas.filter(i => i.estado === 'espera').slice(0, 150).map(i => ({ id: i.id, titulo: i.titulo, tipo: i.tipo, area_id: i.area_id, para_cuando: i.para_cuando })),
+    metricas: S.db.metricas.filter(m => m.activa !== false).map(m => ({ id: m.id, nombre: m.nombre, meta: m.meta, unidad: m.unidad, responsable_id: m.responsable_id, ultimas_semanas: ultimasSemanas.map(sem => ({ semana: sem, valor: (valorDe(m.id, sem) || {}).valor ?? null })) })),
+  };
+}
+function vistaAsistente() {
+  cargarChat();
+  const ms = CHAT.mensajes;
+  const sugerencias = ['¿Qué tengo para hoy?', 'Armame las tareas de la semana para mis rocas', 'Anotá una idea: …', '¿Cómo vengo con los números?'];
+  return `
+  <div class="cabecera"><div><h1>Asistente</h1><p class="muted small">Pedile cosas como a una socia: “agregá la tarea…”, “pasá esto a ideas”, “¿qué tengo atrasado?”. Antes de guardar, te muestra qué va a hacer y vos aprobás.</p></div>
+  ${ms.length ? '<button class="btn chico" data-act="chatNuevo">Nueva conversación</button>' : ''}</div>
+  ${api.modo === 'demo' ? '<div class="aviso" style="margin-bottom:14px"><span>En el modo prueba el asistente no está conectado. Funciona en tu Malenity OS real.</span></div>' : ''}
+  <div class="chat card">
+    <div class="chat-msgs" id="chat-msgs">
+      ${ms.length ? ms.map((m, i) => mensajeHTML(m, i)).join('') : `<div class="chat-vacio"><div class="tile t-lime">${icono('chat')}</div><b>¿En qué te ayudo hoy?</b><div class="fila" style="justify-content:center;margin-top:12px">${sugerencias.map(x => `<button class="chip" data-act="chatSugerencia" data-t="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`}
+      ${CHAT.enviando ? '<div class="msg ia"><div class="burbuja"><span class="escribiendo"><i></i><i></i><i></i></span></div></div>' : ''}
+      ${CHAT.error ? `<div class="aviso bad" style="margin:8px 0">${esc(CHAT.error)}</div>` : ''}
+    </div>
+    <form class="chat-form" data-form="chat"><textarea name="t" rows="1" placeholder="Escribile a tu asistente…" ${CHAT.enviando ? 'disabled' : ''}></textarea><button class="btn pri" type="submit" aria-label="Enviar" ${CHAT.enviando ? 'disabled' : ''}>${icono('enviar')}</button></form>
+  </div>`;
+}
+function mensajeHTML(m, i) {
+  if (m.role === 'user') return `<div class="msg yo"><div class="burbuja">${esc(m.content)}</div></div>`;
+  const p = m.propuesta;
+  return `<div class="msg ia"><div class="burbuja">${m.content ? textoConNegritas(m.content) : ''}
+    ${p ? `<div class="propuesta"><b>${esc(p.resumen || 'Propuesta')}</b><ul>${(p.acciones || []).map(a => `<li>${esc(a.descripcion || a.tipo)}</li>`).join('')}</ul>
+      ${m.estado === 'aprobada' ? '<span class="chip ok">✓ Aprobado y guardado</span>' : m.estado === 'cancelada' ? '<span class="chip">Cancelado</span>' : m.estado === 'error' ? `<span class="chip bad">${esc(m.detalle || 'No se pudo guardar todo')}</span>` :
+        `<div class="fila" style="margin-top:10px"><button class="btn chico pri" data-act="chatAprobar" data-i="${i}">Aprobar</button><button class="btn chico" data-act="chatCancelar" data-i="${i}">Cancelar</button></div>`}</div>` : ''}
+  </div></div>`;
+}
+function scrollChat() { const el = document.getElementById('chat-msgs'); if (el) el.scrollTop = el.scrollHeight; }
+async function enviarChat(texto) {
+  texto = (texto || '').trim(); if (!texto || CHAT.enviando) return;
+  cargarChat();
+  CHAT.mensajes.push({ role: 'user', content: texto }); CHAT.error = ''; CHAT.enviando = true; guardarChat(); render(); scrollChat();
+  try {
+    if (api.modo === 'demo') throw new Error('En el modo prueba el asistente no está conectado.');
+    const historial = CHAT.mensajes.slice(-30).map(m => ({ role: m.role, content: m.role === 'assistant' && m.propuesta ? `${m.content || ''}\n[Propuse: ${(m.propuesta.acciones || []).map(a => a.descripcion).join('; ')} — ${m.estado === 'aprobada' ? 'la persona lo aprobó y se guardó' : m.estado === 'cancelada' ? 'la persona lo canceló' : m.estado === 'error' ? 'hubo un error al guardar: ' + (m.detalle || '') : 'todavía sin aprobar'}]` : m.content }));
+    const { data, error } = await api.sb.functions.invoke('asistente', { body: { mensajes: historial, contexto: contextoAsistente() } });
+    if (error) { let msg = error.message; try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch (e) {} throw new Error(msg); }
+    CHAT.mensajes.push({ role: 'assistant', content: data.texto || '', propuesta: data.propuesta || null });
+  } catch (e) { CHAT.error = e.message || String(e); }
+  CHAT.enviando = false; guardarChat(); render(); scrollChat();
+  const ta = document.querySelector('.chat-form textarea'); if (ta && window.innerWidth > 700) ta.focus();
+}
+const existe = (lista, id) => !id || lista.some(x => x.id === id);
+async function ejecutarAccion(a) {
+  const d = a.datos || {};
+  const solo = (o, claves) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => claves.includes(k) && v !== undefined));
+  const camposTarea = ['titulo', 'detalle', 'responsable_id', 'area_id', 'roca_id', 'fecha', 'bloque'];
+  const chequear = (t) => {
+    if (!existe(S.db.personas, t.responsable_id)) throw new Error('la persona indicada no existe');
+    if (!existe(S.db.areas, t.area_id)) throw new Error('el área indicada no existe');
+    if (!existe(S.db.rocas, t.roca_id)) throw new Error('la roca indicada no existe');
+    if (t.bloque && !BLOQUES.includes(t.bloque)) delete t.bloque;
+    if (t.fecha && !/^\d{4}-\d{2}-\d{2}$/.test(t.fecha)) delete t.fecha;
+  };
+  switch (a.tipo) {
+    case 'crear_tarea': { const t = solo(d, camposTarea); if (!t.titulo) throw new Error('falta el título'); t.responsable_id = t.responsable_id || S.yo.id; chequear(t); if (t.roca_id && !t.area_id) t.area_id = (roca(t.roca_id) || {}).area_id || null; return api.insertar('tareas', t); }
+    case 'editar_tarea': { if (!existe(S.db.tareas, d.id) || !d.id) throw new Error('la tarea no existe'); const c = solo(d.cambios, camposTarea); chequear(c); return api.actualizar('tareas', d.id, c); }
+    case 'completar_tarea': { if (!d.id || !existe(S.db.tareas, d.id)) throw new Error('la tarea no existe'); return api.actualizar('tareas', d.id, { hecha: true }); }
+    case 'crear_idea': { const i = solo(d, ['titulo', 'detalle', 'tipo', 'area_id', 'para_cuando']); if (!i.titulo) throw new Error('falta el título'); if (!existe(S.db.areas, i.area_id)) delete i.area_id; return api.insertar('ideas', i); }
+    case 'editar_idea': { if (!d.id || !existe(S.db.ideas, d.id)) throw new Error('la idea no existe'); return api.actualizar('ideas', d.id, solo(d.cambios, ['titulo', 'detalle', 'tipo', 'area_id', 'para_cuando', 'estado'])); }
+    case 'crear_roca': {
+      const r = solo(d, ['titulo', 'se_cumple_si', 'por_que', 'responsable_id', 'area_id', 'trimestre', 'inicio', 'deadline']);
+      if (!r.titulo || !r.se_cumple_si || !/^\d{4}-T[1-4]$/.test(r.trimestre || '')) throw new Error('faltan el título, la medida o el trimestre');
+      r.responsable_id = r.responsable_id || S.yo.id; chequear(r);
+      if (!(await chequearLimite(r.trimestre))) throw new Error('cancelada por el límite de 5 rocas');
+      const [qi, qf] = rangoTrimestre(r.trimestre); r.inicio = r.inicio || qi; r.deadline = r.deadline || qf;
+      r.orden = S.db.rocas.filter(x => x.trimestre === r.trimestre).length + 1;
+      return api.insertar('rocas', r);
+    }
+    case 'marcar_roca': { const r = roca(d.roca_id); if (!r) throw new Error('la roca no existe'); if (!['verde', 'rojo'].includes(d.color)) throw new Error('color inválido'); return api.guardarSemana('roca_semanas', Object.assign({ roca_id: r.id, semana: lunesDe(d.semana || hoyISO()), color: d.color }, d.nota ? { nota: d.nota } : {})); }
+    case 'cargar_numero': { const m = metrica(d.metrica_id); if (!m) throw new Error('el número no existe'); if (!isFinite(Number(d.valor))) throw new Error('valor inválido'); return api.guardarSemana('valores', { metrica_id: m.id, semana: lunesDe(d.semana || hoyISO()), valor: Number(d.valor) }); }
+    default: throw new Error('acción desconocida');
+  }
+}
+async function aprobarPropuesta(i) {
+  const m = CHAT.mensajes[i]; if (!m || !m.propuesta || m.estado) return;
+  const acciones = m.propuesta.acciones || [];
+  // si alguna marca un 4.º rojo, confirmar antes (la regla devuelve la roca a Ideas)
+  for (const a of acciones.filter(x => x.tipo === 'marcar_roca' && x.datos && x.datos.color === 'rojo')) {
+    const r = roca(a.datos.roca_id); const sem = lunesDe(a.datos.semana || hoyISO()); const prev = r && marcaDe(r.id, sem);
+    if (r && (!prev || prev.color !== 'rojo') && rojosDe(r.id) >= MAX_ROJOS && !(await confirmar(`Este sería el 4.º rojo de “${r.titulo}” y la roca vuelve a Ideas. ¿Lo marco?`, 'Marcar rojo'))) { m.estado = 'cancelada'; guardarChat(); render(); return; }
+  }
+  const errores = [];
+  for (const a of acciones) {
+    try { await ejecutarAccion(a); } catch (e) { errores.push(`${a.descripcion || a.tipo}: ${e.message || e}`); }
+  }
+  await refrescar();
+  m.estado = errores.length ? 'error' : 'aprobada';
+  m.detalle = errores.length ? `${acciones.length - errores.length} de ${acciones.length} guardadas. No se pudo: ${errores.join(' · ')}` : '';
+  guardarChat(); render(); scrollChat();
+  toast(errores.length ? 'Algunas cosas no se guardaron' : 'Listo, guardado ✓');
+}
+
 let registroCache = null;
 function vistaRegistro() {
   if (!registroCache) { api.registro().then(r => { registroCache = r || []; render(); }).catch(e => toast(e.message)); return '<div class="vacio">Cargando…</div>'; }
@@ -703,7 +824,7 @@ function render() {
   const v = S.db.vision[0] || {};
   const vista = VISTAS[S.vista] && (!VISTAS[S.vista].admin || esAdmin()) ? S.vista : 'hoy';
   S.vista = vista;
-  const cuerpo = { hoy: vistaHoy, reset: vistaReset, rocas: vistaRocas, scorecard: vistaScorecard, tareas: vistaTareas, ideas: vistaIdeas, vision: vistaVision, equipo: vistaEquipo, ajustes: vistaAjustes, registro: vistaRegistro, ventas: vistaVentas }[vista]();
+  const cuerpo = { hoy: vistaHoy, reset: vistaReset, rocas: vistaRocas, scorecard: vistaScorecard, tareas: vistaTareas, ideas: vistaIdeas, vision: vistaVision, equipo: vistaEquipo, ajustes: vistaAjustes, registro: vistaRegistro, ventas: vistaVentas, asistente: vistaAsistente }[vista]();
   const abajo = esAdmin() ? ['hoy', 'tareas', 'rocas', 'reset'] : ['hoy', 'tareas', 'rocas', 'ideas'];
   const demo = api.modo === 'demo' ? `<div class="demo-bar"><b>Modo prueba</b> · datos de ejemplo en este navegador · Ver como:
     <select data-act-change="verComo" aria-label="Ver como">${[['demo-malena', 'Malena (admin)'], ['demo-asistente', 'Asistente (equipo)']].map(([u, l]) => `<option value="${u}" ${api.usuarioActual() === u ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -719,6 +840,7 @@ function render() {
         <form class="buscar" data-form="buscar" role="search"><button type="button" data-act="abrirBuscar" aria-label="Buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><input name="q" placeholder="Buscar tareas…" value="${esc(S.ui.tareas.texto || '')}" aria-label="Buscar tareas"></form>
         <div class="avatar-top" title="${esc(S.yo.nombre)}">${esc(inicial(S.yo.nombre))}</div></div>
       <div class="contenido">${cuerpo}</div></main>
+    ${vista !== 'asistente' ? `<button class="fab" data-ir="asistente" aria-label="Abrir el asistente">${icono('chat')}</button>` : ''}
     <nav class="bottom">${abajo.map(k => `<button class="${k === vista ? 'activo' : ''}" data-ir="${k}">${icono(k)}${k === 'reset' ? 'Reset' : VISTAS[k].t}</button>`).join('')}<button class="${abajo.includes(vista) ? '' : 'activo'}" data-act="hoja">${icono('mas')}Más</button></nav>
     ${S.hoja ? `<div class="modal-fondo" data-act="cerrarHoja" style="align-items:flex-end;background:rgba(18,16,25,.35)"></div><div class="hoja">${navItems().filter(([k]) => !abajo.includes(k)).map(([k, x]) => `<button class="nav-item ${k === vista ? 'activo' : ''}" data-ir="${k}">${icono(k)}${x.t}</button>`).join('')}
       <div class="nav-sep"></div><div class="small muted" style="padding:4px 12px">${esc(S.yo.nombre)}</div>${api.modo !== 'demo' ? '<button class="nav-item" data-act="salir">Salir</button>' : ''}</div>` : ''}
@@ -726,6 +848,7 @@ function render() {
   document.body.dataset.vista = vista;
   document.querySelectorAll('.tabla-wrap').forEach(w => { w.scrollLeft = w.scrollWidth; });
   if (mismaVista) window.scrollTo(0, scroll);
+  if (vista === 'asistente') scrollChat();
 }
 
 /* =================== Formularios =================== */
@@ -1007,6 +1130,10 @@ const ACC = {
   editarPersona(d) { formPersona(persona(d.id)); },
   editarVision() { formVision(); },
   toggleVision() { S.visionAbierta = !S.visionAbierta; render(); },
+  chatNuevo() { CHAT.mensajes = []; CHAT.error = ''; guardarChat(); render(); },
+  chatSugerencia(d) { const ta = document.querySelector('.chat-form textarea'); if (d.t.includes('…')) { ta.value = d.t.replace('…', ''); ta.focus(); } else enviarChat(d.t); },
+  chatAprobar(d) { aprobarPropuesta(+d.i); },
+  chatCancelar(d) { const m = CHAT.mensajes[+d.i]; if (m && !m.estado) { m.estado = 'cancelada'; guardarChat(); render(); scrollChat(); } },
   otraFrase() { S.ui.fraseOffset = (S.ui.fraseOffset || 0) + 1; render(); },
   calMes(d) { const m = S.ui.calMes || hoyISO().slice(0, 7); const f = fechaUTC(m + '-15'); f.setUTCMonth(f.getUTCMonth() + Number(d.d)); S.ui.calMes = f.toISOString().slice(0, 7); render(); },
   calDia(d) { S.ui.calDia = S.ui.calDia === d.f ? null : d.f; render(); },
@@ -1043,6 +1170,7 @@ document.addEventListener('change', async (e) => {
   if (a === 'verComo') { api.cambiarUsuario(e.target.value); S.yoId = await api.vincular(); await refrescar(); S.vista = 'hoy'; render(); }
 });
 document.addEventListener('submit', async (e) => {
+  if (e.target.dataset.form === 'chat') { e.preventDefault(); const ta = e.target.elements.t; const v = ta.value; ta.value = ''; enviarChat(v); return; }
   if (e.target.dataset.form === 'buscar') {
     e.preventDefault();
     S.ui.tareas.texto = (e.target.elements.q.value || '').trim();
@@ -1062,7 +1190,10 @@ document.addEventListener('submit', async (e) => {
   await hacer(async () => { for (const c of cambios) await c(); }, cambios.length ? 'Números guardados' : null);
   window.scrollTo(0, 0);
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarModal(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') cerrarModal();
+  if (e.key === 'Enter' && !e.shiftKey && e.target.matches && e.target.matches('.chat-form textarea')) { e.preventDefault(); e.target.form.requestSubmit(); }
+});
 
 /* =================== Tema =================== */
 function leer(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
