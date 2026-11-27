@@ -3,7 +3,7 @@
    funciona con estos datos de ejemplo guardados solo en este navegador.
    Imita los mismos permisos y reglas que la base real. */
 (function () {
-  const CLAVE = 'malenity-os-demo-v1';
+  const CLAVE = 'malenity-os-demo-v2';
   const TABLAS = ['personas','areas','vision','ideas','rocas','roca_semanas','metricas','valores','fondos','tareas'];
   const id = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2) + Date.now());
   const ahora = () => new Date().toISOString();
@@ -79,6 +79,15 @@
     [[-35, 4, 9, 150, 40, 140], [-28, 6, 10, 210, 55, 180], [-21, 5, 11, 170, 30, 165], [-14, 7, 11, 230, 60, 205], [-7, 6, 12, 198, 45, 190]].forEach(([d, mo, me, ar, la, di]) => {
       const s = sumar(sem, d); V(mMoch, s, mo); V(mMemb, s, me); V(mArg, s, ar, 'meta_ads'); V(mLat, s, la); V(mDia, s, di, 'meta_ads');
     });
+    // Fase 2 (ejemplo): configuración del analista, cerebro vacío y un consejo del día de muestra
+    db.config_analista = [{ id: 1, config: { hora: 5, cuenta_id: '0000000000', excluir_campanas: ['PARLIAMO CAMP 1'], comision: 0.085, costo_conversion: 0, max_tareas: 4, area: 'Malenity Digital · Argentina',
+      productos: [{ nombre: "Girando l'Italia", contiene: ['GIRANDO', 'GIR'], no_contiene: [] }, { nombre: 'Inglés para viajar', contiene: ['ING'], no_contiene: [] }, { nombre: 'Italiano para viajar', contiene: ['ITA'], no_contiene: ['GIR'] }],
+      ia: { activa: true, modelo: 'claude-opus-5-5', esfuerzo: 'medium' },
+      reglas: { gasto_cortado: { activa: true, pct: 0.5 }, landing: { activa: true, caida: 0.5, min_visitas: 80 }, checkout: { activa: true, min_pct: 0.35, dias: 3, min_iniciados: 10 }, ticket: { activa: true, caida: 0.15, min_ventas: 3 }, sustraccion: { activa: true, gasto_min: 20, palabras_mofu: ['MOFU', 'MF'] }, ganador: { activa: true, cpa_ratio: 0.5, max_share: 0.25, min_ventas: 2 }, dependencia: { activa: true, share: 0.75, gasto_min_campana: 20 }, bajar: { activa: true, dias: 3 }, escalar: { activa: true, dia_semana: 1, subir: 0.2, dias_sin_cambios: 3 } } } }];
+    db.cerebro = [{ id: 1, texto: '' }];
+    db.reportes_diarios = [{ id: id(), fecha: hoy, estado: 'ok', creado_en: ahora(),
+      texto: '**Cómo fue ayer:** (ejemplo) gastaste USD 45 y vendiste 4 ebooks, con USD 18 de ganancia neta; un poco por debajo de tu promedio de la semana.\n**Hoy:**\n1. Pausá el anuncio “Carrusel 2”: lleva 3 días con el CPA arriba del equilibrio.\n2. Seguí con el guion del anuncio de Italiano para viajar.',
+      resumen: 'Ejemplo del modo prueba: acá van los números calculados en código (gasto, ventas, ganancia neta, CPA y CPA de equilibrio por producto).', numeros: {} }];
     return db;
   }
 
@@ -149,6 +158,9 @@
       const p = yo(); if (!p) return null;
       const out = {};
       TABLAS.forEach(t => out[t] = clon(db[t]));
+      out.reportes_diarios = vePlata() ? clon(db.reportes_diarios || []) : [];
+      out.config_analista = esAdmin() ? clon(db.config_analista || []) : [];
+      out.cerebro = esAdmin() ? clon(db.cerebro || []) : [];
       if (!vePlata()) {
         const ocultas = new Set(db.metricas.filter(m => m.es_plata).map(m => m.id));
         out.metricas = out.metricas.filter(m => !ocultas.has(m.id));
@@ -197,6 +209,12 @@
     async borrarSemana(tabla, fila) {
       const k = tabla === 'valores' ? 'metrica_id' : 'roca_id';
       db[tabla] = db[tabla].filter(x => !(x[k] === fila[k] && x.semana === fila.semana)); guardarDB(db);
+    },
+    async guardarFila(tabla, fila) {
+      db[tabla] = db[tabla] || [];
+      const i = db[tabla].findIndex(x => String(x.id) === String(fila.id));
+      if (i >= 0) db[tabla][i] = Object.assign(db[tabla][i], fila); else db[tabla].push(fila);
+      registrar(tabla, 'editó', tabla === 'cerebro' ? 'Cerebro' : 'Analista diario'); guardarDB(db); return clon(fila);
     },
     async registro() { return esAdmin() ? clon(db.registro.slice(0, 200)) : []; },
   };

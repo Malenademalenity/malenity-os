@@ -107,9 +107,28 @@ Con las flechas ‹ › cambiás de semana.
 
 ---
 
-## 5. Lo que viene
+## 5. Fase 2 · Analista diario de Meta Ads
 
-- **Fase 2:** el reporte diario de Meta adentro del sistema (Windsor, 8,5 % de comisión en Argentina, excluye "PARLIAMO CAMP 1", hasta 4 tareas automáticas por día en tu "Hoy"), la ganancia neta semanal de Argentina cargada sola en el scorecard (la podés corregir) y el mail o mensaje de la mañana. La base ya tiene los campos para esto.
+Todos los días a las 5:00 (hora de Argentina) un proceso en GitHub:
+1. Trae de Windsor (solo lectura) los datos de Meta de los últimos 14 días, por día, campaña y anuncio. Siempre excluye "PARLIAMO CAMP 1".
+2. Calcula en código (sin IA) gasto, ventas, ticket, CPA, CTR, CPC, CPM, % que inicia el pago, % que compra, **ganancia neta = compras × (1 − 8,5%) − gasto × (1 + costo de conversión)** y **CPA de equilibrio = ticket × (1 − 8,5%)**, por cuenta, producto, campaña y anuncio.
+3. Aplica las 9 reglas y crea hasta 4 tareas ⚡ automáticas en tu "Hoy" (bloque Mañana), ordenadas por plata en juego, sin duplicar. Si una condición deja de cumplirse, la tarea se marca sola como resuelta.
+4. Carga en el scorecard la ganancia neta de la semana anterior (si la corregiste a mano, no la pisa).
+5. Escribe el consejo del día con IA, usando tu cerebro y solo los números ya calculados. Si la IA falla, igual quedan las tareas y el resumen de números.
+6. Si algo falla (Windsor, la IA o una clave), crea una tarea que te avisa qué pasó.
+
+**Cambiar reglas, umbrales, horario o el cerebro:** Ajustes → Analista diario de Meta.
+**Correrlo ahora:** GitHub → Actions → Analista diario → Run workflow.
+
+Archivos: `analista/` (el programa), `.github/workflows/analista-diario.yml` (el horario) y `supabase/04_analista_diario.sql` (las tablas nuevas).
+
+**Secretos de GitHub que usa:** `WINDSOR_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY` (y `SUPABASE_URL`, que ya está).
+
+> Los registros de GitHub Actions de un repositorio público los puede ver cualquiera. Por eso el analista no muestra números ni nombres del negocio ahí: solo cantidades ("2 tareas nuevas"). Los números quedan en tu base de Supabase.
+
+> GitHub pausa los procesos programados de un repositorio público si pasan 60 días sin cambios en el repositorio, y te avisa por mail antes. Si pasa, entrá a Actions y tocá "Enable workflow".
+
+## 6. Lo que viene
 - **Fase 3:** clientes y membresía, recordatorios en Google Calendar y tracker de hábitos de fin del día.
 
 ## Archivos
@@ -118,4 +137,5 @@ Con las flechas ‹ › cambiás de semana.
 - `config.js`: vacío en el repositorio; se completa al publicar.
 - `supabase/01_esquema.sql`: tablas, permisos y reglas (4 rojos, registro).
 - `supabase/02_datos_iniciales.sql`: rocas, scorecard, fondos, ideas, áreas y equipo iniciales.
-- `.github/workflows/publicar.yml` y `copia-de-seguridad.yml`: publicación y copia diaria.
+- `.github/workflows/publicar.yml`, `copia-de-seguridad.yml` y `analista-diario.yml`: publicación, copia diaria y analista.
+- `analista/`: el analista diario de Meta Ads.

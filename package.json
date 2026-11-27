@@ -1,0 +1,8 @@
+{
+  "name": "malenity-os-analista",
+  "private": true,
+  "type": "module",
+  "description": "Analista diario de Meta Ads para Malenity OS",
+  "scripts": { "start": "node analista.mjs" },
+  "dependencies": { "@anthropic-ai/sdk": "1.5.0" }
+}

@@ -105,10 +105,19 @@ function crearSupabase(cfg) {
     async salir() { await sb.auth.signOut(); },
     async cargar() {
       const res = await Promise.all(TABLAS.map(t => sb.from(t).select('*').limit(10000)));
-      const out = {}; TABLAS.forEach((t, i) => out[t] = ok(res[i]) || []); return out;
+      const out = {}; TABLAS.forEach((t, i) => out[t] = ok(res[i]) || []);
+      // Fase 2: solo la admin (o quien ve la plata) recibe filas; al resto la base le devuelve vacío.
+      const [rep, cfg, cer] = await Promise.all([
+        sb.from('reportes_diarios').select('*').order('fecha', { ascending: false }).limit(7),
+        sb.from('config_analista').select('*'),
+        sb.from('cerebro').select('*'),
+      ]);
+      out.reportes_diarios = rep.error ? [] : rep.data; out.config_analista = cfg.error ? [] : cfg.data; out.cerebro = cer.error ? [] : cer.data;
+      return out;
     },
     async insertar(t, f) { return ok(await sb.from(t).insert(f).select().single()); },
     async actualizar(t, id, c) { return ok(await sb.from(t).update(c).eq('id', id).select().maybeSingle()); },
+    async guardarFila(t, fila) { return ok(await sb.from(t).upsert(fila).select().single()); },
     async borrar(t, id) { ok(await sb.from(t).delete().eq('id', id)); },
     async guardarSemana(t, f) {
       const k = t === 'valores' ? 'metrica_id' : 'roca_id';
@@ -192,6 +201,25 @@ function rojosHTML(r) {
 }
 
 /* =================== Vistas =================== */
+function textoConNegritas(t) {
+  return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+}
+function reporteHTML() {
+  if (!vePlata() || !(S.db.reportes_diarios || []).length) return '';
+  const h = hoyISO();
+  const r = S.db.reportes_diarios.slice().sort((a, b) => (a.fecha < b.fecha ? 1 : -1))[0];
+  if (!r || r.fecha < sumarDias(h, -2)) return '';
+  const esHoy = r.fecha === h;
+  const abierto = S.ui.reporteAbierto;
+  return `<div class="card reporte" style="margin-top:8px;border-color:var(--gold)">
+    <div class="fila entre"><div class="grupo-titulo" style="margin:0">Consejo del día${esHoy ? '' : ' · ' + esc(fmtCorta(r.fecha))}</div>
+    ${r.estado === 'ok' ? '' : `<span class="chip ${r.estado === 'error' ? 'bad' : 'warn'}">${r.estado === 'error' ? 'Sin datos de Meta' : 'Sin IA: solo números'}</span>`}</div>
+    ${r.texto ? `<div class="consejo" style="margin-top:8px;font-size:15px">${textoConNegritas(r.texto)}</div>` : ''}
+    ${r.texto ? `<button class="link" style="margin-top:10px" data-act="toggleReporte">${abierto ? 'Ocultar los números' : 'Ver los números'}</button>` : ''}
+    ${abierto || !r.texto ? `<div class="tarea-detalle" style="margin-top:8px;font-size:13px">${esc(r.resumen || '')}</div>` : ''}
+  </div>`;
+}
+
 function vistaHoy() {
   const h = hoyISO(), yo = S.yo;
   const mias = S.db.tareas.filter(t => t.responsable_id === yo.id);
@@ -215,6 +243,7 @@ function vistaHoy() {
   }).join('');
 
   return `
+  ${reporteHTML()}
   <div class="cabecera"><div><h1>Hola, ${esc(yo.nombre.split(' ')[0])}</h1><p class="muted">${esc(fmtLarga(h))}${deHoy.length ? ` · ${hechasHoy} de ${deHoy.length} tareas de hoy hechas` : ''}</p></div>
   ${esAdmin() ? '<button class="btn pri" data-act="nuevaTarea" data-fecha="hoy">+ Tarea</button>' : ''}</div>
   ${resetPendiente ? `<div class="aviso" style="margin-bottom:14px"><span><b>Toca el reset semanal.</b> Cargá los números y marcá las rocas de la semana del ${esc(fmtSemana(semR))}.</span><button class="btn chico pri" data-ir="reset">Empezar</button></div>` : ''}
@@ -397,17 +426,110 @@ function vistaAjustes() {
   <div class="card">${S.db.metricas.slice().sort(porOrden).map(m => fila(m.nombre + (m.activa === false ? ' (oculto)' : ''), `Meta: ${esc(m.meta == null ? 'sin meta' : fmtNum(m.meta, m.unidad))} · ${esc((persona(m.responsable_id) || {}).nombre || 'sin responsable')}${m.es_plata ? ' · 💲 solo quien ve la plata' : ''}`, 'editarMetrica', m.id)).join('')}</div>
   <div class="seccion"><h2>Fondos</h2><button class="btn chico" data-act="nuevoFondo">+ Fondo</button></div>
   <div class="card">${S.db.fondos.slice().sort(porOrden).map(f => fila(f.nombre, `Meta: ${esc(f.meta == null ? 'sin meta' : fmtNum(f.meta, f.unidad))} · ${CALCULOS[f.calculo]}`, 'editarFondo', f.id)).join('') || '<div class="vacio">Sin fondos.</div>'}</div>
+  <div class="seccion"><h2>Analista diario de Meta</h2></div>
+  <div class="card">${analistaResumenHTML()}</div>
   <div class="seccion"><h2>Apariencia</h2></div>
   <div class="card"><div class="filtros" style="margin:0"><select data-act-change="tema" aria-label="Tema">${[['auto', 'Como el celular'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([v, l]) => `<option value="${v}" ${v === tema ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
   <div class="seccion"><h2>Conexión</h2></div>
   <div class="card small">${api.modo === 'demo' ? '<b>Modo prueba.</b> Los datos se guardan solo en este navegador. Cuando conectemos Supabase, la app usa la base real con copias de seguridad.' : '<b>Conectada a la base de datos.</b> Los datos están en Supabase, con copia de seguridad diaria.'}</div>`;
 }
 
+/* ---------- Analista diario (Fase 2) ---------- */
+const REGLAS_UI = [
+  ['gasto_cortado', '1 · Gasto cortado', [['pct', 'Avisar si ayer gastó menos de este % del promedio de 7 días', 'pct']]],
+  ['landing', '2 · Landing rota', [['caida', 'Avisar si las visitas que inician el pago caen a menos de este % del promedio', 'pct'], ['min_visitas', 'Mínimo de visitas de ayer para avisar', 'num']]],
+  ['checkout', '3 · Checkout', [['min_pct', 'Avisar si los pagos que terminan en compra quedan por debajo de este %', 'pct'], ['dias', 'Días que mira', 'num'], ['min_iniciados', 'Mínimo de pagos iniciados', 'num']]],
+  ['ticket', '4 · Ticket que cae', [['caida', 'Avisar si el ticket de 7 días cae más de este % contra los 7 anteriores', 'pct'], ['min_ventas', 'Mínimo de ventas en cada semana', 'num']]],
+  ['sustraccion', '5 · Sustracción', [['gasto_min', 'Anuncio con más de estos USD en 7 días y sin ventas', 'num'], ['palabras_mofu', 'Palabras de anuncios MOFU (separadas por comas)', 'lista']]],
+  ['ganador', '6 · Ganador con poco presupuesto', [['cpa_ratio', 'CPA del anuncio menor a este % del de su campaña', 'pct'], ['max_share', 'Y con menos de este % del gasto', 'pct'], ['min_ventas', 'Mínimo de ventas del anuncio', 'num']]],
+  ['dependencia', '7 · Dependencia de un anuncio', [['share', 'Un anuncio con más de este % del gasto de su campaña', 'pct'], ['gasto_min_campana', 'Solo si la campaña gastó más de estos USD en 7 días', 'num']]],
+  ['bajar', '8 · Bajar', [['dias', 'Días seguidos con ganancia negativa', 'num']]],
+  ['escalar', '9 · Escalar', [['dia_semana', 'Día de la semana (1 = lunes … 7 = domingo)', 'num'], ['subir', 'Cuánto subir el presupuesto', 'pct'], ['dias_sin_cambios', 'Días sin cambios de presupuesto', 'num']]],
+];
+const cfgAnalista = () => ((S.db.config_analista || [])[0] || {}).config || {};
+function analistaResumenHTML() {
+  const c = cfgAnalista();
+  const cer = ((S.db.cerebro || [])[0] || {}).texto || '';
+  if (!S.db.config_analista || !S.db.config_analista.length) return '<div class="small muted">Todavía no está instalada la Fase 2 en la base (falta correr <b>04_analista_diario.sql</b> en Supabase).</div>';
+  const reglas = c.reglas || {};
+  const activas = REGLAS_UI.filter(([k]) => !reglas[k] || reglas[k].activa !== false).length;
+  return `<div class="reset-fila"><div class="info"><b style="font-weight:500">Reglas, umbrales y horario</b>
+      <div class="small muted">Corre todos los días a las ${esc(c.hora ?? 5)}:00 · ${activas} de ${REGLAS_UI.length} reglas activas · máximo ${esc(c.max_tareas ?? 4)} tareas por día · comisión ${esc(Math.round((c.comision ?? 0.085) * 1000) / 10)}%</div></div>
+      <button class="btn chico" data-act="editarAnalista">Editar</button></div>
+    <div class="reset-fila"><div class="info"><b style="font-weight:500">Cerebro (el criterio para los consejos)</b>
+      <div class="small muted">${cer.trim() ? `${cer.trim().split(/\s+/).length} palabras cargadas` : 'Vacío: pegá acá el contenido de CEREBRO_MALENITY.md'} · solo lo ves vos</div></div>
+      <button class="btn chico" data-act="editarCerebro">${cer.trim() ? 'Editar' : 'Pegar'}</button></div>`;
+}
+function formAnalista() {
+  const c = JSON.parse(JSON.stringify(cfgAnalista()));
+  c.reglas = c.reglas || {}; c.ia = c.ia || {}; c.productos = c.productos || [];
+  const v = {
+    hora: c.hora ?? 5, max_tareas: c.max_tareas ?? 4, comision: Math.round((c.comision ?? 0.085) * 1000) / 10,
+    costo_conversion: Math.round((c.costo_conversion ?? 0) * 1000) / 10, excluir: (c.excluir_campanas || []).join(', '),
+    cuenta_id: c.cuenta_id || '', area: c.area || '', ia_activa: c.ia.activa !== false,
+    productos: c.productos.map(p => `${p.nombre}: ${(p.contiene || []).join(', ')}${(p.no_contiene || []).length ? ' | sin: ' + p.no_contiene.join(', ') : ''}`).join('\n'),
+  };
+  const campos = [
+    { k: 'hora', l: 'Hora del reporte (Argentina, 0 a 23)', tipo: 'number', req: true },
+    { k: 'max_tareas', l: 'Máximo de tareas automáticas por día', tipo: 'number', req: true },
+    { k: 'comision', l: 'Comisión de venta (%)', tipo: 'number', ayuda: 'Mercado Pago 6,5% + Impultienda 2% = 8,5%' },
+    { k: 'costo_conversion', l: 'Costo de conversión de pesos a dólares (%)', tipo: 'number' },
+    { k: 'excluir', l: 'Campañas que no se analizan (separadas por comas)' },
+    { k: 'productos', l: 'Productos (uno por renglón)', tipo: 'textarea', ayuda: 'Formato: Nombre: PALABRA1, PALABRA2 | sin: PALABRA. Se fija si el nombre de la campaña contiene esas palabras, en orden.' },
+    { k: 'area', l: 'Área de las tareas automáticas', tipo: 'select', ops: areasActivas().map(a => [a.nombre, a.nombre]) },
+    { k: 'cuenta_id', l: 'ID de la cuenta publicitaria de Meta' },
+    { k: 'ia_activa', l: 'Escribir el consejo del día con IA', tipo: 'check' },
+  ];
+  REGLAS_UI.forEach(([k, titulo, params]) => {
+    const r = c.reglas[k] || {};
+    v[`${k}__activa`] = r.activa !== false;
+    campos.push({ k: `${k}__activa`, l: `${titulo}: activa`, tipo: 'check' });
+    params.forEach(([pk, label, tipo]) => {
+      v[`${k}__${pk}`] = tipo === 'pct' ? (r[pk] == null ? null : Math.round(r[pk] * 1000) / 10) : tipo === 'lista' ? (r[pk] || []).join(', ') : r[pk];
+      campos.push({ k: `${k}__${pk}`, l: label + (tipo === 'pct' ? ' (%)' : ''), tipo: tipo === 'lista' ? 'text' : 'number' });
+    });
+  });
+  formulario({
+    titulo: 'Analista diario', valores: v, campos,
+    intro: '<p class="small muted">Los cambios se usan desde la próxima corrida. Los porcentajes van como número: 50 = 50%.</p>',
+    guardar: (x) => {
+      const lista = (t) => (t || '').split(',').map(s => s.trim()).filter(Boolean);
+      c.hora = Math.max(0, Math.min(23, Math.round(x.hora))); c.max_tareas = Math.max(0, Math.round(x.max_tareas));
+      c.comision = (x.comision ?? 8.5) / 100; c.costo_conversion = (x.costo_conversion ?? 0) / 100;
+      c.excluir_campanas = lista(x.excluir); c.area = x.area; c.cuenta_id = x.cuenta_id; c.ia.activa = x.ia_activa;
+      c.productos = (x.productos || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+        const i = l.indexOf(':'); const nombre = i < 0 ? l : l.slice(0, i); const resto = i < 0 ? '' : l.slice(i + 1);
+        const [si, no = ''] = resto.split('|');
+        return { nombre: nombre.trim(), contiene: lista(si), no_contiene: lista(no.replace(/^\s*sin\s*:?/i, '')) };
+      });
+      REGLAS_UI.forEach(([k, , params]) => {
+        c.reglas[k] = c.reglas[k] || {}; c.reglas[k].activa = x[`${k}__activa`];
+        params.forEach(([pk, , tipo]) => {
+          const val = x[`${k}__${pk}`];
+          if (tipo === 'lista') c.reglas[k][pk] = lista(val);
+          else if (val != null) c.reglas[k][pk] = tipo === 'pct' ? val / 100 : val;
+        });
+      });
+      return hacer(() => api.guardarFila('config_analista', { id: 1, config: c, actualizado_en: new Date().toISOString() }), 'Analista guardado');
+    },
+  });
+}
+function formCerebro() {
+  const cer = ((S.db.cerebro || [])[0] || {}).texto || '';
+  formulario({
+    titulo: 'Cerebro de Malenity', valores: { texto: cer },
+    intro: '<p class="small muted">Pegá acá el contenido de CEREBRO_MALENITY.md. La IA lo usa como criterio para el consejo del día. Queda guardado en la base: solo lo ven vos y el analista.</p>',
+    campos: [{ k: 'texto', l: 'Criterio', tipo: 'textarea' }],
+    guardar: (x) => hacer(() => api.guardarFila('cerebro', { id: 1, texto: x.texto || '', actualizado_en: new Date().toISOString() }), 'Cerebro guardado'),
+  });
+  const ta = document.querySelector('#modal-raiz textarea'); if (ta) ta.style.minHeight = '50vh';
+}
+
 let registroCache = null;
 function vistaRegistro() {
   if (!registroCache) { api.registro().then(r => { registroCache = r || []; render(); }).catch(e => toast(e.message)); return '<div class="vacio">Cargando…</div>'; }
   return `<div class="cabecera"><div><h1>Registro</h1><p class="muted small">Quién hizo qué y cuándo (últimos 200 movimientos, hora de Argentina).</p></div><button class="btn chico" data-act="recargarRegistro">Actualizar</button></div>
-  <div class="card">${registroCache.length ? registroCache.map(r => `<div class="log"><time>${esc(fmtHora(r.cuando))}</time><div><b style="font-weight:600">${esc(r.persona_nombre || 'Sistema')}</b> ${esc(r.tabla === 'valores' && r.accion === 'creó' ? 'cargó' : r.tabla === 'roca_semanas' ? 'marcó' : r.accion)} <span class="muted">${esc({ tareas: 'la tarea', rocas: 'la roca', ideas: 'la idea', valores: 'el número', roca_semanas: 'el semáforo', personas: 'a', metricas: 'el número', areas: 'el área', fondos: 'el fondo', vision: 'la' }[r.tabla] || r.tabla)}</span> ${esc(r.descripcion || '')}</div></div>`).join('') : '<div class="vacio">Todavía no hay movimientos.</div>'}</div>`;
+  <div class="card">${registroCache.length ? registroCache.map(r => `<div class="log"><time>${esc(fmtHora(r.cuando))}</time><div><b style="font-weight:600">${esc(r.persona_nombre || 'Sistema')}</b> ${esc(r.tabla === 'valores' && r.accion === 'creó' ? 'cargó' : r.tabla === 'roca_semanas' ? 'marcó' : r.accion)} <span class="muted">${esc({ tareas: 'la tarea', rocas: 'la roca', ideas: 'la idea', valores: 'el número', roca_semanas: 'el semáforo', personas: 'a', metricas: 'el número', areas: 'el área', fondos: 'el fondo', vision: 'la', config_analista: 'la configuración del analista', cerebro: 'el cerebro' }[r.tabla] || r.tabla)}</span> ${esc(r.descripcion || '')}</div></div>`).join('') : '<div class="vacio">Todavía no hay movimientos.</div>'}</div>`;
 }
 
 /* ---------- Reset semanal ---------- */
@@ -770,6 +892,9 @@ const ACC = {
   editarPersona(d) { formPersona(persona(d.id)); },
   editarVision() { formVision(); },
   toggleVision() { S.visionAbierta = !S.visionAbierta; render(); },
+  toggleReporte() { S.ui.reporteAbierto = !S.ui.reporteAbierto; render(); },
+  editarAnalista() { formAnalista(); },
+  editarCerebro() { formCerebro(); },
   hoja() { S.hoja = !S.hoja; render(); },
   cerrarHoja() { S.hoja = false; render(); },
   semanaReset(d) { S.ui.reset.semana = sumarDias(S.ui.reset.semana, +d.d); render(); },
