@@ -137,7 +137,18 @@ Impultienda avisa cada venta al instante (webhook) a un "buzón" en Supabase (`s
 - **Scorecard:** cuando el buzón cubre la semana completa, la ganancia neta semanal se calcula con ventas reales; si no, con lo que reporta Meta.
 - Las pruebas del botón "Probar" de Impultienda quedan marcadas como **Prueba** y no cuentan en los números.
 
-## 7. Lo que viene
+## 7. Postventa
+
+Sección para la asistente que contacta a las clientas después de la compra, junta feedback y testimonios y vende productos complementarios.
+
+- **Rol "Asistente de postventa"** (Equipo → Editar → Permisos): esa persona ve **solo** Postventa. La base de datos le cierra todo lo demás (rocas, tareas, números, ideas, visión, fondos, equipo, ventas, reportes y lo que se agregue después), aunque lo pida directo a la base.
+- **Ella puede:** cargar contactos (de a uno o pegando muchos), marcar el seguimiento, registrar ventas y ver sus ventas y su comisión.
+- **Ella no puede:** marcar comisiones como pagadas, cambiar el porcentaje, borrar contactos o ventas, ni descargar reportes. La comisión de cada venta la pone la base con el porcentaje vigente en ese momento.
+- **Vos:** cambiás el porcentaje (15% por defecto), marcás la comisión como pagada (con doble toque) y descargás el reporte semanal o toda la base en CSV para Excel.
+
+Instalación: correr `supabase/06_postventa.sql` en el SQL Editor y subir los archivos de la app.
+
+## 8. Lo que viene
 - **Fase 3:** clientes y membresía, recordatorios en Google Calendar y tracker de hábitos de fin del día.
 
 ## Archivos

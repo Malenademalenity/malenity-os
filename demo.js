@@ -3,7 +3,7 @@
    funciona con estos datos de ejemplo guardados solo en este navegador.
    Imita los mismos permisos y reglas que la base real. */
 (function () {
-  const CLAVE = 'malenity-os-demo-v3';
+  const CLAVE = 'malenity-os-demo-v4';
   const TABLAS = ['personas','areas','vision','ideas','rocas','roca_semanas','metricas','valores','fondos','tareas'];
   const id = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2) + Date.now());
   const ahora = () => new Date().toISOString();
@@ -20,6 +20,7 @@
     const male = P({ nombre: 'Malena', puesto: 'Dueña', responsabilidades: 'Anuncios, landings, clases y decisiones', rol: 'admin', ve_plata: true, orden: 1, usuario_id: 'demo-malena' });
     const asis = P({ nombre: 'Asistente Malenity Shop', puesto: 'Asistente Malenity Shop', responsabilidades: 'Historias, reels, pedidos y envíos', estado: 'a_contratar', orden: 2, email: 'asistente@ejemplo.com', usuario_id: 'demo-asistente' });
     P({ nombre: 'Editor de video', puesto: 'Editor de video', responsabilidades: 'Edición de anuncios y de clases', estado: 'a_contratar', orden: 3 });
+    const sofi = P({ nombre: 'Sofi', puesto: 'Asistente de postventa', responsabilidades: 'Contactar clientas después de la compra, feedback, testimonios y ventas complementarias', rol: 'postventa', orden: 4, email: 'postventa@ejemplo.com', usuario_id: 'demo-postventa' });
 
     const A = (nombre, que_vende, para_que, color, orden) => { const r = { id: id(), nombre, que_vende, para_que, color, orden, activa: true }; db.areas.push(r); return r; };
     const shop = A('Malenity Shop', 'Mochilas', 'Flujo del día a día, fondo de emergencia y sueldos del equipo', '#A9824E', 1);
@@ -86,6 +87,22 @@
       reglas: { gasto_cortado: { activa: true, pct: 0.5 }, landing: { activa: true, caida: 0.5, min_visitas: 80 }, checkout: { activa: true, min_pct: 0.35, dias: 3, min_iniciados: 10 }, ticket: { activa: true, caida: 0.15, min_ventas: 3 }, sustraccion: { activa: true, gasto_min: 20, palabras_mofu: ['MOFU', 'MF'] }, ganador: { activa: true, cpa_ratio: 0.5, max_share: 0.25, min_ventas: 2 }, dependencia: { activa: true, share: 0.75, gasto_min_campana: 20 }, bajar: { activa: true, dias: 3 }, escalar: { activa: true, dia_semana: 1, subir: 0.2, dias_sin_cambios: 3 } } } }];
     db.cerebro = [{ id: 1, texto: '' }];
     const ts = (dias, hora) => new Date(Date.now() - dias * 864e5 - hora * 36e5).toISOString();
+    // Postventa (ejemplo)
+    const hoyPV = hoyAR();
+    db.postventa_config = [{ id: 1, comision_pct: 15 }];
+    db.postventa_contactos = [];
+    const C = (o) => { const r = Object.assign({ id: id(), telefono: null, segmento: 'Guía nueva', producto: null, tambien_compro: [], canal: null, contactada: false, contactada_en: null, respondio: false, respondio_en: null, interes: null, viaje: null, notas: null, permiso_testimonio: false, recordatorio_enviado: false, proximo_contacto: null, creado_en: ahora(), creado_por: sofi.id }, o); db.postventa_contactos.push(r); return r; };
+    const c1 = C({ nombre: 'Ana Pérez', telefono: '11 2345 6789', segmento: 'Academy', producto: 'Academy italiano', contactada: true, contactada_en: sumar(hoyPV, -2), canal: 'WhatsApp', respondio: true, respondio_en: sumar(hoyPV, -1), interes: 'Otra guía', viaje: 'Roma, mayo 2027', notas: 'Le encantó la academia. Quiere algo para Florencia.', permiso_testimonio: true });
+    C({ nombre: 'Bea Gómez', telefono: '11 5555 6666', segmento: 'Curso grabado', producto: 'Curso grabado inglés', contactada: true, contactada_en: sumar(hoyPV, -3), canal: 'Instagram' });
+    C({ nombre: 'Caro Díaz', telefono: '11 4444 1111', segmento: 'Guía vieja', producto: 'Italiano per viaggiare', tambien_compro: ["Girando l'Italia"], proximo_contacto: sumar(hoyPV, -1), contactada: true, contactada_en: sumar(hoyPV, -9), canal: 'WhatsApp' });
+    C({ nombre: 'Dani Ruiz', telefono: '11 7777 8888', segmento: 'Guía nueva', producto: 'Inglés para viajar' });
+    C({ nombre: 'Eli Sosa', telefono: '11 9999 0000', segmento: 'Mochila del Shop', producto: 'Mochila' });
+    const c6 = C({ nombre: 'Fer López', telefono: '11 3333 2222', segmento: 'Guía nueva', producto: "Girando l'Italia", contactada: true, contactada_en: sumar(hoyPV, -5), canal: 'WhatsApp', respondio: true, respondio_en: sumar(hoyPV, -4), interes: 'Mochila / kit' });
+    db.postventa_ventas = [
+      { id: id(), contacto_id: c1.id, contacto_nombre: c1.nombre, producto: "Girando l'Italia", monto: 24000, comision_pct: 15, fecha: sumar(hoyPV, -1), vendedora: 'Sofi', creado_por: sofi.id, creado_en: ahora() },
+      { id: id(), contacto_id: c6.id, contacto_nombre: c6.nombre, producto: 'Mochila / kit de viaje', monto: 52000, comision_pct: 15, fecha: sumar(hoyPV, -4), vendedora: 'Sofi', creado_por: sofi.id, creado_en: ahora() },
+    ];
+    db.postventa_pagos = [{ venta_id: db.postventa_ventas[1].id, pagada_en: ahora() }];
     db.ventas = [
       { order_id: 'd1', order_number: 1001, estado: 'aprobada', prueba: false, aprobada_en: ts(0, 2), total: 19.9, moneda: 'USD', pais: 'AR', producto: "Girando l'Italia", es_post_compra: false, utm_campaign: 'girando-funnel', actualizado_en: ts(0, 2) },
       { order_id: 'd2', order_number: 1002, estado: 'aprobada', prueba: false, aprobada_en: ts(0, 2), total: 9.9, moneda: 'USD', pais: 'AR', producto: 'Upsell audio', es_post_compra: true, utm_campaign: 'girando-funnel', actualizado_en: ts(0, 2) },
@@ -154,6 +171,39 @@
     return true;
   }
 
+  // Imita las reglas de la base para Postventa
+  const digitosT = (t) => String(t || '').replace(/[^0-9]/g, '');
+  function pvRegla(tabla, op, idFila, datos) {
+    if (!tabla.startsWith('postventa_')) return null;
+    const p = yo(); const puede = p && (p.rol === 'admin' || p.rol === 'postventa');
+    if (!puede) throw new Error('Sin permiso');
+    const hoy = hoyAR();
+    if (tabla === 'postventa_config') {
+      if (p.rol !== 'admin') throw new Error('Solo la dueña cambia la comisión');
+      Object.assign(db.postventa_config[0], datos); registrar(tabla, 'editó', 'comisión ' + datos.comision_pct + '%'); guardarDB(db); return clon(db.postventa_config[0]);
+    }
+    if (tabla === 'postventa_pagos') throw new Error('Solo la dueña marca pagos');
+    if (tabla === 'postventa_ventas') {
+      if (op !== 'insert') { if (p.rol !== 'admin') throw new Error('Solo la dueña edita ventas'); return null; }
+      const c = db.postventa_contactos.find(x => x.id === datos.contacto_id);
+      const r = { id: id(), contacto_id: datos.contacto_id || null, contacto_nombre: c ? c.nombre : datos.contacto_nombre, producto: datos.producto, monto: Number(datos.monto),
+        comision_pct: db.postventa_config[0].comision_pct, fecha: hoy, vendedora: p.nombre, creado_por: p.id, creado_en: ahora() };
+      if (!(r.monto > 0)) throw new Error('Monto inválido');
+      db.postventa_ventas.unshift(r); registrar(tabla, 'creó', r.contacto_nombre + ' · ' + r.producto + ' · $' + r.monto); guardarDB(db); return clon(r);
+    }
+    const previo = op === 'update' ? db.postventa_contactos.find(x => x.id === idFila) : null;
+    if (op === 'update' && !previo) throw new Error('No encontrado');
+    const r = op === 'insert'
+      ? Object.assign({ id: id(), telefono: null, segmento: 'Guía nueva', producto: null, tambien_compro: [], canal: null, contactada: false, contactada_en: null, respondio: false, respondio_en: null, interes: null, viaje: null, notas: null, permiso_testimonio: false, recordatorio_enviado: false, proximo_contacto: null }, datos, { creado_en: ahora(), creado_por: p.id })
+      : Object.assign({}, previo, datos, { creado_en: previo.creado_en, creado_por: previo.creado_por });
+    const d = digitosT(r.telefono);
+    if (d && db.postventa_contactos.some(x => x.id !== r.id && digitosT(x.telefono) === d)) throw new Error('duplicate key: teléfono repetido');
+    if (r.contactada && (!previo || !previo.contactada)) { r.contactada_en = r.contactada_en || hoy; r.canal = r.canal || 'WhatsApp'; } else if (!r.contactada) r.contactada_en = null;
+    if (r.respondio && (!previo || !previo.respondio)) r.respondio_en = r.respondio_en || hoy; else if (!r.respondio) r.respondio_en = null;
+    if (previo) Object.assign(previo, r); else db.postventa_contactos.push(r);
+    registrar(tabla, op === 'insert' ? 'creó' : 'editó', r.nombre); guardarDB(db); return clon(r);
+  }
+
   window.MalenityDemo = {
     modo: 'demo',
     usuarioActual: () => usuario,
@@ -177,14 +227,28 @@
         out.fondos = [];
       }
       if (!esAdmin()) out.tareas = out.tareas.filter(t => t.responsable_id === p.id);
+      const pv = ['postventa_contactos', 'postventa_ventas', 'postventa_pagos', 'postventa_config'];
+      if (p.rol === 'postventa') {
+        // imita la base: ve solo su propia fila de personas y Postventa
+        TABLAS.forEach(t => out[t] = []); out.personas = [clon(p)];
+        out.reportes_diarios = []; out.ventas = []; out.config_analista = []; out.cerebro = [];
+        out.postventa_contactos = clon(db.postventa_contactos || []);
+        out.postventa_ventas = clon((db.postventa_ventas || []).filter(v => v.creado_por === p.id));
+        const ids = new Set(out.postventa_ventas.map(v => v.id));
+        out.postventa_pagos = clon((db.postventa_pagos || []).filter(x => ids.has(x.venta_id)));
+        out.postventa_config = clon(db.postventa_config || []);
+      } else if (esAdmin()) { pv.forEach(t => out[t] = clon(db[t] || [])); }
+      else { pv.forEach(t => out[t] = []); }
       return out;
     },
     async insertar(tabla, fila) {
+      const pv = pvRegla(tabla, 'insert', null, fila); if (pv) return pv;
       const r = Object.assign({ id: id() }, (DEFAULTS[tabla] || (() => ({})))(), fila);
       if (tabla === 'tareas' && r.hecha) r.hecha_en = ahora();
       db[tabla].push(r); registrar(tabla, 'creó', descripcion(tabla, r)); guardarDB(db); return clon(r);
     },
     async actualizar(tabla, idFila, cambios) {
+      const pv = pvRegla(tabla, 'update', idFila, cambios); if (pv) return pv;
       const r = db[tabla].find(x => String(x.id) === String(idFila)); if (!r) throw new Error('No encontrado');
       let accion = 'editó';
       if (tabla === 'tareas') {
@@ -194,6 +258,9 @@
       Object.assign(r, cambios); registrar(tabla, accion, descripcion(tabla, r)); guardarDB(db); return clon(r);
     },
     async borrar(tabla, idFila) {
+      if (tabla.startsWith('postventa_') && !esAdmin()) throw new Error('No tenés permiso para borrar');
+      if (tabla === 'postventa_ventas') db.postventa_pagos = db.postventa_pagos.filter(x => x.venta_id !== idFila);
+      if (tabla === 'postventa_contactos') db.postventa_ventas.forEach(v => { if (v.contacto_id === idFila) v.contacto_id = null; });
       const r = db[tabla].find(x => String(x.id) === String(idFila));
       db[tabla] = db[tabla].filter(x => String(x.id) !== String(idFila));
       if (tabla === 'rocas') db.roca_semanas = db.roca_semanas.filter(s => s.roca_id !== idFila);
@@ -224,6 +291,19 @@
       const i = db[tabla].findIndex(x => String(x.id) === String(fila.id));
       if (i >= 0) db[tabla][i] = Object.assign(db[tabla][i], fila); else db[tabla].push(fila);
       registrar(tabla, 'editó', tabla === 'cerebro' ? 'Cerebro' : 'Analista diario'); guardarDB(db); return clon(fila);
+    },
+    async insertarVarios(tabla, filas) {
+      const out = [];
+      for (const f of filas) { try { out.push(await this.insertar(tabla, f)); } catch (e) { if (!/repetid|duplicate/i.test(e.message)) throw e; } }
+      return out;
+    },
+    async rpc(nombre) {
+      if (nombre !== 'postventa_marcar_pagadas') throw new Error('Función desconocida');
+      if (!esAdmin()) throw new Error('Solo la dueña puede marcar comisiones como pagadas');
+      const pend = db.postventa_ventas.filter(v => !db.postventa_pagos.some(x => x.venta_id === v.id));
+      pend.forEach(v => db.postventa_pagos.push({ venta_id: v.id, pagada_en: ahora(), pagado_por: (yo() || {}).id }));
+      registrar('postventa_pagos', 'pagó comisiones', pend.length + ' ventas'); guardarDB(db);
+      return { ventas: pend.length };
     },
     async registro() { return esAdmin() ? clon(db.registro.slice(0, 200)) : []; },
   };

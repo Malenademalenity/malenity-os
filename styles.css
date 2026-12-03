@@ -284,6 +284,31 @@ button.celda:hover{outline:1px solid var(--gold)}
 .escribiendo i:nth-child(2){animation-delay:.15s}.escribiendo i:nth-child(3){animation-delay:.3s}
 @keyframes salto{0%,80%,100%{opacity:.3;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
 
+/* Postventa */
+.g4{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.pv-admin{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;justify-content:space-between}
+.pv-admin select{padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);min-height:40px;max-width:100%}
+.pv-alta{display:grid;grid-template-columns:1.4fr 1fr 1fr 1.2fr auto;gap:8px}
+.pv-alta input,.pv-alta select,.pv-in,.pv-buscar,.pv-fila3 select,.pv-fila3 input,.pv-txt input,.pv-txt textarea,.pv-venta select,.pv-venta input,.pv-masiva textarea,.pv-mini{padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel-2);min-height:40px;width:100%;min-width:0}
+.pv-masiva{margin-top:12px}
+.pv-masiva summary{cursor:pointer;font-weight:700;font-size:14px;padding:6px 0}
+.pv-masiva textarea{min-height:120px;font-family:ui-monospace,monospace;font-size:13px}
+.filtros .pv-buscar{flex:1 1 220px;border-radius:999px;background:var(--panel)}
+.pv-lista{display:grid;gap:12px}
+.pv-contacto .pv-fila2{display:flex;gap:8px;align-items:center}
+.pv-contacto .pv-nombre{font-weight:700;flex:1.4}
+.pv-checks{display:flex;flex-wrap:wrap;gap:6px 16px;margin:12px 0}
+.pv-check{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:500;cursor:pointer}
+.pv-check input{width:20px;height:20px;accent-color:#7BA21B}
+.pv-fila3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pv-fila3 span,.pv-txt span{display:block;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:4px}
+.pv-txt{display:block;margin-top:10px}
+.pv-txt textarea{resize:vertical;min-height:60px}
+.pv-mini{width:auto;min-height:32px;padding:4px 10px;border-radius:999px;font-size:12px}
+.chip button{font-size:11px;padding:0 0 0 2px;color:var(--muted)}
+.pv-venta{display:grid;grid-template-columns:1.3fr 1fr auto;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.pv-tabla td,.pv-tabla th{text-align:left}
+
 /* Barra inferior móvil */
 .bottom{display:none}
 .hoja{position:fixed;inset:auto 0 0 0;background:var(--side);border-radius:24px 24px 0 0;padding:16px 12px calc(84px + env(safe-area-inset-bottom));z-index:40;box-shadow:0 -10px 40px rgba(0,0,0,.3)}
@@ -310,6 +335,15 @@ button.celda:hover{outline:1px solid var(--gold)}
   .bottom button.activo{color:var(--lime)}
   .bottom svg{width:22px;height:22px}
   .g2,.g3{grid-template-columns:1fr}
+  .g4{grid-template-columns:1fr 1fr}
+  .pv-alta{grid-template-columns:1fr 1fr}
+  .pv-alta .btn{grid-column:1 / -1}
+  .pv-fila3{grid-template-columns:1fr 1fr}
+  .pv-fila3 label:last-child{grid-column:1 / -1}
+  .pv-venta{grid-template-columns:1fr 1fr}
+  .pv-venta .btn{grid-column:1 / -1}
+  .pv-contacto .pv-fila2{flex-wrap:wrap}
+  .pv-contacto .pv-nombre{flex:1 1 100%}
   .fab{right:16px;bottom:calc(96px + env(safe-area-inset-bottom));width:52px;height:52px}
   .chat{height:calc(100dvh - 250px)}
   .burbuja{max-width:88%}

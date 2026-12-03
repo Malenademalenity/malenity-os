@@ -52,6 +52,7 @@ const ICON = {
   ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   registro: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   ventas: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L22 7H6"/>',
+  postventa: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
   asistente: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/>',
   chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/>',
   enviar: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
@@ -69,6 +70,7 @@ const VISTAS = {
   rocas: { t: 'Rocas' },
   scorecard: { t: 'Números' },
   ventas: { t: 'Ventas', admin: true },
+  postventa: { t: 'Postventa' },
   tareas: { t: 'Tareas' },
   ideas: { t: 'Ideas' },
   vision: { t: 'Visión' },
@@ -84,6 +86,14 @@ const S = {
   ui: { tareas: { estado: 'pendientes', persona: '', area: '', roca: '' }, ideas: { estado: 'espera', area: '' }, rocas: { trimestre: '' }, reset: { paso: 1, semana: null } },
 };
 const esAdmin = () => !!S.yo && S.yo.rol === 'admin';
+const esPostventa = () => !!S.yo && S.yo.rol === 'postventa';
+// Qué pestañas ve cada rol. La base de datos también lo hace cumplir.
+function puedeVer(k) {
+  const v = VISTAS[k]; if (!v || !S.yo) return false;
+  if (esPostventa()) return k === 'postventa';
+  if (k === 'postventa') return esAdmin();
+  return !v.admin || esAdmin();
+}
 const vePlata = () => !!S.yo && (S.yo.rol === 'admin' || S.yo.ve_plata);
 const persona = (id) => S.db.personas.find(p => p.id === id);
 const area = (id) => S.db.areas.find(a => a.id === id);
@@ -121,12 +131,24 @@ function crearSupabase(cfg) {
       ]);
       const ven = await sb.from('ventas').select('order_id,order_number,estado,prueba,creada_en,aprobada_en,total,moneda,pais,producto,es_post_compra,utm_campaign,utm_id,tienda,actualizado_en').order('actualizado_en', { ascending: false }).limit(1500);
       out.ventas = ven.error ? null : ven.data;
+      const [pvc, pvv, pvp, pvk] = await Promise.all([
+        sb.from('postventa_contactos').select('*').order('creado_en', { ascending: true }).limit(20000),
+        sb.from('postventa_ventas').select('*').order('creado_en', { ascending: false }).limit(20000),
+        sb.from('postventa_pagos').select('*').limit(20000),
+        sb.from('postventa_config').select('*'),
+      ]);
+      out.postventa_contactos = pvc.error ? null : pvc.data;
+      out.postventa_ventas = pvv.error ? [] : pvv.data;
+      out.postventa_pagos = pvp.error ? [] : pvp.data;
+      out.postventa_config = pvk.error ? [] : pvk.data;
       out.reportes_diarios = rep.error ? [] : rep.data; out.config_analista = cfg.error ? [] : cfg.data; out.cerebro = cer.error ? [] : cer.data;
       return out;
     },
     async insertar(t, f) { return ok(await sb.from(t).insert(f).select().single()); },
     async actualizar(t, id, c) { return ok(await sb.from(t).update(c).eq('id', id).select().maybeSingle()); },
     async guardarFila(t, fila) { return ok(await sb.from(t).upsert(fila).select().single()); },
+    async insertarVarios(t, filas, conflicto) { return ok(await sb.from(t).upsert(filas, { onConflict: conflicto, ignoreDuplicates: true }).select()); },
+    async rpc(nombre, args) { return ok(await sb.rpc(nombre, args || {})); },
     async borrar(t, id) { ok(await sb.from(t).delete().eq('id', id)); },
     async guardarSemana(t, f) {
       const k = t === 'valores' ? 'metrica_id' : 'roca_id';
@@ -491,7 +513,7 @@ function vistaEquipo() {
     const cuenta = p.usuario_id ? '<span class="chip ok">Ya entró</span>' : p.email ? '<span class="chip warn">Invitada · todavía no entró</span>' : '<span class="chip">Sin mail · no puede entrar</span>';
     return `<div class="card persona"><div class="fila entre"><div class="fila"><div class="avatar">${esc(inicial(p.nombre))}</div><div><h3>${esc(p.nombre)}</h3><div class="small muted">${esc(p.puesto || '')}</div></div></div>
       ${esAdmin() ? `<button class="link" data-act="editarPersona" data-id="${p.id}">Editar</button>` : ''}</div>
-      <div class="tarea-meta" style="margin-top:10px"><span class="chip ${ESTADO[p.estado][0]}">${ESTADO[p.estado][1]}</span><span class="chip">${p.rol === 'admin' ? 'Administradora' : 'Equipo'}</span>${p.rol !== 'admin' && p.ve_plata ? '<span class="chip">Ve la plata</span>' : ''}${esAdmin() ? cuenta : ''}</div>
+      <div class="tarea-meta" style="margin-top:10px"><span class="chip ${ESTADO[p.estado][0]}">${ESTADO[p.estado][1]}</span><span class="chip">${p.rol === 'admin' ? 'Administradora' : p.rol === 'postventa' ? 'Solo Postventa' : 'Equipo'}</span>${p.rol !== 'admin' && p.ve_plata ? '<span class="chip">Ve la plata</span>' : ''}${esAdmin() ? cuenta : ''}</div>
       ${p.responsabilidades ? `<ul>${p.responsabilidades.split(/[,;\n]/).map(x => x.trim()).filter(Boolean).map(x => `<li>${esc(x.charAt(0).toUpperCase() + x.slice(1))}</li>`).join('')}</ul>` : ''}
       <div class="small muted" style="margin-top:10px">${rocas} ${rocas === 1 ? 'roca' : 'rocas'} · ${nums} ${nums === 1 ? 'número' : 'números'}${esAdmin() || p.id === S.yo.id ? ` · ${pend} tareas pendientes${atr ? ` (<span style="color:var(--bad)">${atr} atrasadas</span>)` : ''}` : ''}</div>
       ${esAdmin() && p.email ? `<div class="tiny muted" style="margin-top:4px">${esc(p.email)}</div>` : ''}</div>`;
@@ -758,11 +780,269 @@ async function aprobarPropuesta(i) {
   toast(errores.length ? 'Algunas cosas no se guardaron' : 'Listo, guardado ✓');
 }
 
+/* =================== Postventa =================== */
+const PV_SEGMENTOS = ['Academy', 'Curso grabado', 'Guía vieja', 'Guía nueva', 'Mochila del Shop'];
+const PV_PRODUCTOS = ['Inglés para viajar', 'Italiano per viaggiare', "Girando l'Italia", 'Italiano per lavorare', 'Mochila', 'Curso grabado inglés', 'Curso grabado italiano', 'Academy inglés', 'Academy italiano'];
+const PV_CANALES = ['WhatsApp', 'Instagram', 'Mail', 'Llamada', 'En persona'];
+const PV_INTERESES = ['Academy', 'Otra guía', 'Mochila / kit', 'Curso grabado', 'Nada por ahora'];
+const PV_PRODUCTOS_VENTA = ['Inglés para viajar', 'Italiano per viaggiare', "Girando l'Italia", 'Pack de guías', 'Mochila / kit de viaje', 'Curso grabado', 'Seña Academy', 'Otro'];
+const PV_ESTADOS = [['todos', 'Todos'], ['sin', 'Sin contactar'], ['sinresp', 'Contactadas sin respuesta'], ['respsinventa', 'Respondieron sin venta'], ['vendio', 'Le vendió'], ['recontactar', 'Recontactar hoy o antes']];
+const PV_MAX = 150;
+S.ui.pv = { q: '', segmento: '', producto: '', estado: 'todos', semana: '', masiva: false, confirmarPago: false, resultadoMasiva: '' };
+
+const sinTildesPV = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const digitos = (t) => String(t || '').replace(/\D/g, '');
+const pesos = (v) => '$ ' + new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(Number(v) || 0);
+const comisionDe = (v) => Math.round(Number(v.monto) * Number(v.comision_pct)) / 100;
+const pvContactos = () => S.db.postventa_contactos || [];
+const pvVentas = () => S.db.postventa_ventas || [];
+const pvPagada = (v) => (S.db.postventa_pagos || []).find(p => p.venta_id === v.id);
+const pvVentasDe = (c) => pvVentas().filter(v => v.contacto_id === c.id);
+const pvPct = () => Number(((S.db.postventa_config || [])[0] || {}).comision_pct ?? 15);
+const fechaCorta = (iso) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '';
+const fechaLargaCSV = (iso) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '';
+
+function reconocerSegmento(t) {
+  const x = sinTildesPV(t);
+  if (x.includes('acad')) return 'Academy';
+  if (x.includes('curso')) return 'Curso grabado';
+  if (x.includes('vieja')) return 'Guía vieja';
+  if (x.includes('nueva')) return 'Guía nueva';
+  if (x.includes('mochila') || x.includes('shop')) return 'Mochila del Shop';
+  return 'Guía nueva';
+}
+function reconocerProducto(t) {
+  const original = String(t || '').trim(); const x = sinTildesPV(original);
+  if (!x) return null;
+  const ital = x.includes('ital'), ingl = x.includes('ingl') || x.includes('english');
+  if (x.includes('acad') && ital) return 'Academy italiano';
+  if (x.includes('acad') && ingl) return 'Academy inglés';
+  if ((x.includes('curso') || x.includes('grab')) && ital) return 'Curso grabado italiano';
+  if ((x.includes('curso') || x.includes('grab')) && ingl) return 'Curso grabado inglés';
+  if (x.includes('girando')) return "Girando l'Italia";
+  if (x.includes('lavor')) return 'Italiano per lavorare';
+  if (x.includes('mochila') || x.includes('kit')) return 'Mochila';
+  if (ital) return 'Italiano per viaggiare';
+  if (ingl) return 'Inglés para viajar';
+  return original;
+}
+function pvEstado(c, h) {
+  const vendio = pvVentasDe(c).length > 0;
+  return { vendio, recontactar: !vendio && c.proximo_contacto && c.proximo_contacto <= h };
+}
+function pvFiltrar() {
+  const f = S.ui.pv, h = hoyISO();
+  const q = sinTildesPV(f.q), qd = digitos(f.q);
+  return pvContactos().filter(c => {
+    if (q && !(sinTildesPV(c.nombre).includes(q) || (qd && digitos(c.telefono).includes(qd)))) return false;
+    if (f.segmento && c.segmento !== f.segmento) return false;
+    if (f.producto && c.producto !== f.producto && !(c.tambien_compro || []).includes(f.producto)) return false;
+    const e = pvEstado(c, h);
+    switch (f.estado) {
+      case 'sin': return !c.contactada;
+      case 'sinresp': return c.contactada && !c.respondio;
+      case 'respsinventa': return c.respondio && !e.vendio;
+      case 'vendio': return e.vendio;
+      case 'recontactar': return e.recontactar;
+      default: return true;
+    }
+  }).sort((a, b) => (a.contactada - b.contactada) || (PV_SEGMENTOS.indexOf(a.segmento) - PV_SEGMENTOS.indexOf(b.segmento)) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
+}
+function pvSemanas() {
+  const lunes = lunesDe(hoyISO());
+  return Array.from({ length: 8 }, (_, i) => sumarDias(lunes, -7 * (i + 1)));
+}
+
+function vistaPostventa() {
+  if (S.db.postventa_contactos == null) return `<div class="cabecera"><div><h1>Postventa</h1></div></div><div class="vacio">Todavía no está instalada la sección (falta correr <b>06_postventa.sql</b> en Supabase).</div>`;
+  const h = hoyISO(), mes = h.slice(0, 7), f = S.ui.pv;
+  const cs = pvContactos(), vs = pvVentas();
+  const contMes = cs.filter(c => c.contactada && (c.contactada_en || '').startsWith(mes)).length;
+  const sinContactar = cs.filter(c => !c.contactada).length;
+  const respMes = cs.filter(c => c.respondio && (c.respondio_en || '').startsWith(mes)).length;
+  const ventasMes = vs.filter(v => (v.fecha || '').startsWith(mes));
+  const pendientes = vs.filter(v => !pvPagada(v));
+  const aPagar = pendientes.reduce((t, v) => t + comisionDe(v), 0);
+  const tarjeta = (t, num, sub) => `<div class="card fondo"><div class="grupo-titulo" style="margin:0">${t}</div><div class="num">${num}</div><div class="small muted">${sub}</div></div>`;
+  if (!f.semana) f.semana = pvSemanas()[0];
+
+  // opciones de producto con cantidad (principal + también compró), incluidos los textos no reconocidos
+  const cuenta = {};
+  cs.forEach(c => new Set([c.producto, ...(c.tambien_compro || [])].filter(Boolean)).forEach(p => { cuenta[p] = (cuenta[p] || 0) + 1; }));
+  const productosFiltro = [...PV_PRODUCTOS, ...Object.keys(cuenta).filter(p => !PV_PRODUCTOS.includes(p)).sort()];
+  const lista = pvFiltrar();
+  const opt = (v, l, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(l)}</option>`;
+
+  return `
+  <div class="cabecera"><div><h1>Postventa</h1><p class="muted small">Contactar a las clientas después de la compra, juntar feedback y testimonios, y ofrecer lo que complementa.</p></div></div>
+  <div class="grid g4">
+    ${tarjeta('Contactadas este mes', contMes, `${sinContactar} sin contactar en total`)}
+    ${tarjeta('Respondieron este mes', respMes, contMes ? `${Math.round(respMes / contMes * 100)}% de las contactadas` : '&nbsp;')}
+    ${tarjeta('Ventas este mes', esc(pesos(ventasMes.reduce((t, v) => t + Number(v.monto), 0))), `${ventasMes.length} ${ventasMes.length === 1 ? 'venta' : 'ventas'}`)}
+    ${tarjeta(esAdmin() ? 'Comisión a pagar' : 'Tu comisión a cobrar', esc(pesos(aPagar)), `${pendientes.length} ${pendientes.length === 1 ? 'venta' : 'ventas'} · comisión ${esc(String(pvPct()).replace('.', ','))}%`)}
+  </div>
+  ${esAdmin() ? `<div class="card" style="margin-top:14px"><div class="pv-admin">
+    <label class="campo" style="margin:0"><span>Comisión (%)</span><input type="number" min="0" max="100" step="0.5" data-pv-pct value="${esc(pvPct())}" style="width:110px"></label>
+    <div><button class="btn ${f.confirmarPago ? 'bad' : 'pri'}" data-act="pvPagar" ${pendientes.length ? '' : 'disabled'}>${f.confirmarPago ? `Tocá de nuevo para confirmar que pagaste ${esc(pesos(aPagar))}` : 'Marcar comisión como pagada'}</button></div>
+    <div class="fila"><select data-pvf="semana" aria-label="Semana del reporte">${pvSemanas().map(l => opt(l, `Semana del ${fmtDia(l)} al ${fmtDia(sumarDias(l, 6))}`, f.semana)).join('')}</select>
+      <button class="btn" data-act="pvDescargarSemana">Descargar semana</button><button class="btn" data-act="pvDescargarBase">Descargar toda la base</button></div>
+  </div></div>` : ''}
+
+  <div class="seccion"><h2>Contactos</h2></div>
+  <div class="card">
+    <form class="pv-alta" data-form="pvAlta">
+      <input name="nombre" placeholder="Nombre" required aria-label="Nombre">
+      <input name="telefono" placeholder="Teléfono" inputmode="tel" aria-label="Teléfono">
+      <select name="segmento" aria-label="Segmento">${PV_SEGMENTOS.map(x => opt(x, x, 'Guía nueva')).join('')}</select>
+      <select name="producto" aria-label="Qué compró"><option value="">Qué compró…</option>${PV_PRODUCTOS.map(x => opt(x, x, '')).join('')}</select>
+      <button class="btn pri" type="submit">Agregar</button>
+    </form>
+    <details class="pv-masiva" ${f.masiva ? 'open' : ''}><summary data-act="pvToggleMasiva">Cargar muchos contactos de una vez</summary>
+      <p class="small muted">Pegá una persona por línea: <b>nombre, teléfono, segmento, qué compró</b> (separados por coma o tabulación, como sale de un Excel o de Impultienda).</p>
+      <textarea id="pv-masiva-txt" rows="6" placeholder="Ana Pérez, 11 2345 6789, Guía nueva, guía italiano&#10;Bea Gómez	1155556666	Academy	academy inglés"></textarea>
+      <div class="fila" style="margin-top:8px"><button class="btn pri" data-act="pvCargarMasiva">Cargar</button>${f.resultadoMasiva ? `<span class="chip ok">${esc(f.resultadoMasiva)}</span>` : ''}</div>
+    </details>
+  </div>
+
+  <div class="filtros" style="margin-top:14px">
+    <input class="pv-buscar" id="pv-buscar" data-pvf="q" placeholder="Buscar por nombre o teléfono" value="${esc(f.q)}" aria-label="Buscar contacto">
+    <select data-pvf="segmento" aria-label="Segmento">${opt('', 'Todos los segmentos', f.segmento)}${PV_SEGMENTOS.map(x => opt(x, x, f.segmento)).join('')}</select>
+    <select data-pvf="producto" aria-label="Producto">${opt('', 'Todos los productos', f.producto)}${productosFiltro.map(x => opt(x, `${x} (${cuenta[x] || 0})`, f.producto)).join('')}</select>
+    <select data-pvf="estado" aria-label="Estado">${PV_ESTADOS.map(([v, l]) => opt(v, l, f.estado)).join('')}</select>
+  </div>
+  <p class="small muted" style="margin:-4px 0 10px">${lista.length} de ${cs.length} contactos${lista.length > PV_MAX ? ` · se muestran los primeros ${PV_MAX}: usá el buscador o los filtros para encontrar el resto` : ''}</p>
+  ${lista.length ? `<div class="pv-lista">${lista.slice(0, PV_MAX).map(c => pvContactoHTML(c, h)).join('')}</div>` : '<div class="vacio">No hay contactos con estos filtros.</div>'}
+
+  <div class="seccion"><h2>Ventas de postventa</h2></div>
+  <p class="small muted" style="margin:-6px 0 10px">Solo las ventas que cerró la asistente. El bump, la oferta post-compra y los mails de carrito no llevan comisión.</p>
+  ${vs.length ? `<div class="tabla-wrap"><table class="score pv-tabla"><thead><tr><th class="nom">Fecha</th><th>Persona</th><th>Producto</th><th>Monto</th><th>Comisión</th><th>Estado</th>${esAdmin() ? '<th></th>' : ''}</tr></thead><tbody>
+    ${vs.slice().sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : (a.creado_en < b.creado_en ? 1 : -1))).map(v => { const pg = pvPagada(v); return `<tr><td class="nom">${esc(fmtFechaAnio(v.fecha))}</td><td>${esc(v.contacto_nombre || '—')}</td><td>${esc(v.producto)}</td><td>${esc(pesos(v.monto))}</td><td>${esc(pesos(comisionDe(v)))} <span class="tiny muted">(${esc(String(v.comision_pct).replace('.', ','))}%)</span></td>
+      <td>${pg ? `<span class="chip ok">Pagada ${esc(fechaCorta(String(pg.pagada_en).slice(0, 10)))}</span>` : '<span class="chip warn">A pagar</span>'}</td>${esAdmin() ? `<td><button class="link" data-act="pvBorrarVenta" data-id="${v.id}">Borrar</button></td>` : ''}</tr>`; }).join('')}
+  </tbody></table></div>` : '<div class="vacio">Todavía no hay ventas de postventa.</div>'}`;
+}
+
+function pvContactoHTML(c, h) {
+  const e = pvEstado(c, h), ventas = pvVentasDe(c);
+  const opt = (v, l, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(l)}</option>`;
+  const check = (campo, label) => `<label class="pv-check"><input type="checkbox" data-pv-check="${campo}" data-id="${c.id}" ${c[campo] ? 'checked' : ''}> ${label}</label>`;
+  const estado = e.vendio ? '<span class="chip ok">Le vendió</span>' : c.respondio ? '<span class="chip roca">Respondió</span>' : c.contactada ? `<span class="chip">Contactada ${esc(fechaCorta(c.contactada_en))}</span>` : '<span class="chip bad">Sin contactar</span>';
+  const faltan = PV_PRODUCTOS.filter(p => p !== c.producto && !(c.tambien_compro || []).includes(p));
+  return `<div class="card pv-contacto">
+    <div class="tarea-meta" style="margin:0 0 10px"><span class="chip">${esc(c.segmento)}</span>${c.producto ? `<span class="chip roca">${esc(c.producto)}</span>` : ''}${estado}${e.recontactar ? '<span class="chip bad">Recontactar</span>' : ''}${c.canal ? `<span class="chip">Por ${esc(c.canal)}</span>` : ''}
+      ${esAdmin() ? `<button class="link" style="margin-left:auto" data-act="pvBorrarContacto" data-id="${c.id}">Borrar</button>` : ''}</div>
+    <div class="pv-fila2"><input class="pv-in pv-nombre" data-pv-campo="nombre" data-id="${c.id}" value="${esc(c.nombre)}" aria-label="Nombre"><input class="pv-in" data-pv-campo="telefono" data-id="${c.id}" value="${esc(c.telefono || '')}" placeholder="Teléfono" inputmode="tel" aria-label="Teléfono">
+      ${c.telefono ? `<a class="btn chico" href="https://wa.me/${esc(digitos(c.telefono))}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div>
+    <div class="pv-checks">${check('contactada', 'Contactada')}${check('respondio', 'Respondió')}${check('permiso_testimonio', 'Permiso para testimonio')}${check('recordatorio_enviado', 'Recordatorio enviado')}</div>
+    <div class="pv-fila3">
+      <label><span>Canal</span><select data-pv-campo="canal" data-id="${c.id}">${opt('', '—', c.canal || '')}${PV_CANALES.map(x => opt(x, x, c.canal || '')).join('')}</select></label>
+      <label><span>Le interesa</span><select data-pv-campo="interes" data-id="${c.id}">${opt('', '—', c.interes || '')}${PV_INTERESES.map(x => opt(x, x, c.interes || '')).join('')}</select></label>
+      <label><span>Próximo contacto</span><input type="date" data-pv-campo="proximo_contacto" data-id="${c.id}" value="${esc(c.proximo_contacto || '')}"></label>
+    </div>
+    <label class="pv-txt"><span>Viaje (destino y fecha)</span><input data-pv-campo="viaje" data-id="${c.id}" value="${esc(c.viaje || '')}"></label>
+    <label class="pv-txt"><span>Notas y feedback</span><textarea rows="2" data-pv-campo="notas" data-id="${c.id}">${esc(c.notas || '')}</textarea></label>
+    <div class="tarea-meta"><span class="small muted">También compró:</span>${(c.tambien_compro || []).map(p => `<span class="chip">${esc(p)} <button data-act="pvQuitarTambien" data-id="${c.id}" data-p="${esc(p)}" aria-label="Quitar ${esc(p)}">✕</button></span>`).join('')}
+      <select class="pv-mini" data-pv-tambien data-id="${c.id}" aria-label="Agregar producto"><option value="">+ Agregar…</option>${faltan.map(p => opt(p, p, '')).join('')}</select></div>
+    ${ventas.length ? `<div class="small" style="color:var(--ok);margin-top:8px;font-weight:600">Compró en postventa: ${ventas.map(v => `${esc(v.producto)} (${esc(pesos(v.monto))}, ${esc(fechaCorta(v.fecha))})`).join(' · ')}</div>` : ''}
+    <div class="pv-venta"><select data-pv-venta-prod="${c.id}" aria-label="Producto vendido">${PV_PRODUCTOS_VENTA.map(p => opt(p, p, '')).join('')}</select><input type="number" min="0" step="1" inputmode="numeric" placeholder="Monto $" data-pv-venta-monto="${c.id}" aria-label="Monto en pesos"><button class="btn chico pri" data-act="pvVender" data-id="${c.id}">Registrar venta</button></div>
+  </div>`;
+}
+
+// --- guardar sin recargar todo (más rápido en el celular) ---
+function pvReemplazar(fila) {
+  const i = S.db.postventa_contactos.findIndex(x => x.id === fila.id);
+  if (i >= 0) S.db.postventa_contactos[i] = fila; else S.db.postventa_contactos.push(fila);
+}
+async function pvActualizar(id, cambios, ok) {
+  try { const fila = await api.actualizar('postventa_contactos', id, cambios); if (fila) pvReemplazar(fila); render(); if (ok) toast(ok); }
+  catch (e) { toast('No se pudo guardar: ' + (e.message || e)); await refrescar(); render(); }
+}
+async function pvAgregar(datos) {
+  const d = digitos(datos.telefono);
+  if (d && pvContactos().some(c => digitos(c.telefono) === d)) { toast('Ya hay un contacto con ese teléfono'); return false; }
+  try { const fila = await api.insertar('postventa_contactos', datos); pvReemplazar(fila); render(); toast('Contacto agregado'); return true; }
+  catch (e) { toast(/duplicate|unique/i.test(e.message) ? 'Ya hay un contacto con ese teléfono' : 'No se pudo guardar: ' + e.message); return false; }
+}
+function pvParsearMasiva(texto) {
+  const filas = [];
+  const lineas = String(texto || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  lineas.forEach((l, i) => {
+    const partes = (l.includes('\t') ? l.split('\t') : l.split(',')).map(x => x.trim());
+    if (i === 0 && sinTildesPV(partes[0]).includes('nombre')) return;
+    if (!partes[0]) return;
+    filas.push({ nombre: partes[0], telefono: partes[1] || null, segmento: reconocerSegmento(partes[2]), producto: reconocerProducto(partes[3]) });
+  });
+  return filas;
+}
+async function pvCargarMasiva(texto) {
+  const filas = pvParsearMasiva(texto);
+  if (!filas.length) { toast('No encontré contactos para cargar'); return; }
+  const vistos = new Set(pvContactos().map(c => digitos(c.telefono)).filter(Boolean));
+  const nuevas = []; let repetidos = 0;
+  for (const f of filas) {
+    const d = digitos(f.telefono);
+    if (d && vistos.has(d)) { repetidos++; continue; }
+    if (d) vistos.add(d);
+    nuevas.push(f);
+  }
+  let cargadas = [];
+  try { if (nuevas.length) cargadas = await api.insertarVarios('postventa_contactos', nuevas, 'telefono_digitos'); }
+  catch (e) { toast('No se pudo cargar: ' + (e.message || e)); return; }
+  repetidos += nuevas.length - cargadas.length;   // los que la base salteó por repetidos
+  cargadas.forEach(pvReemplazar);
+  S.ui.pv.resultadoMasiva = `${cargadas.length} cargados, ${repetidos} repetidos salteados`;
+  S.ui.pv.masiva = true; render(); toast(S.ui.pv.resultadoMasiva);
+  const ta = document.getElementById('pv-masiva-txt'); if (ta) ta.value = '';
+}
+
+// --- reportes CSV (Excel en español: punto y coma + BOM) ---
+const csvNum = (n) => { const v = Math.round((Number(n) || 0) * 100) / 100; return String(v).replace('.', ','); };
+const csvPct = (a, b) => b ? (Math.round(a / b * 1000) / 10).toString().replace('.', ',') + '%' : '0%';
+function csvCampo(x) { const t = x == null ? '' : String(x); return /[;"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }
+function descargarCSV(nombre, filas) {
+  const texto = '﻿' + filas.map(f => f.map(csvCampo).join(';')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+const PV_COLUMNAS = ['Nombre', 'Teléfono', 'Segmento', 'Producto', 'También compró', 'Canal', 'Contactada', 'Fecha de contacto', 'Respondió', 'Le interesa', 'Viaje', 'Permiso testimonio', 'Recordatorio', 'Próximo contacto', 'Notas', 'Compró en postventa', 'Monto postventa'];
+const siNo = (b) => b ? 'Sí' : 'No';
+function pvFilaContacto(c) {
+  const vs = pvVentasDe(c);
+  return [c.nombre, c.telefono || '', c.segmento, c.producto || '', (c.tambien_compro || []).join(' | '), c.canal || '', siNo(c.contactada), fechaLargaCSV(c.contactada_en), siNo(c.respondio), c.interes || '', c.viaje || '',
+    siNo(c.permiso_testimonio), siNo(c.recordatorio_enviado), fechaLargaCSV(c.proximo_contacto), c.notas || '', vs.map(v => v.producto).join(' | '), vs.length ? csvNum(vs.reduce((t, v) => t + Number(v.monto), 0)) : ''];
+}
+function pvReporteSemana(lunes) {
+  const dom = sumarDias(lunes, 6), h = hoyISO();
+  const enSem = (d) => d && d >= lunes && d <= dom;
+  const cs = pvContactos(), vs = pvVentas();
+  const cont = cs.filter(c => c.contactada && enSem(c.contactada_en));
+  const resp = cs.filter(c => c.respondio && enSem(c.respondio_en));
+  const ventas = vs.filter(v => enSem(v.fecha)).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+  const facturado = ventas.reduce((t, v) => t + Number(v.monto), 0);
+  const comision = ventas.reduce((t, v) => t + comisionDe(v), 0);
+  const contarPor = (lista, campo, vacio) => { const m = {}; lista.forEach(c => { const k = c[campo] || vacio; m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es')); };
+  const idsVenta = new Set(ventas.map(v => v.contacto_id));
+  const trabajados = cs.filter(c => (c.contactada && enSem(c.contactada_en)) || (c.respondio && enSem(c.respondio_en)) || idsVenta.has(c.id));
+  const F = [];
+  F.push([`Postventa Malenity - semana del ${fechaLargaCSV(lunes)} al ${fechaLargaCSV(dom)}`], []);
+  F.push(['Resumen'], ['Contactadas en la semana', cont.length], ['Respondieron en la semana', resp.length], ['Tasa de respuesta', csvPct(resp.length, cont.length)],
+    ['Ventas', ventas.length], ['Facturado en postventa ($)', csvNum(facturado)], ['Comisión de la semana ($)', csvNum(comision)], ['Conversión (ventas / contactadas)', csvPct(ventas.length, cont.length)],
+    ['Sin contactar (total)', cs.filter(c => !c.contactada).length], ['Para recontactar (vencidos)', cs.filter(c => pvEstado(c, h).recontactar).length], []);
+  F.push(['Contactadas por canal', 'Cantidad'], ...contarPor(cont, 'canal', 'Sin canal'), []);
+  F.push(['Contactadas por segmento', 'Cantidad'], ...contarPor(cont, 'segmento', 'Sin segmento'), []);
+  F.push(['Contactadas por producto', 'Cantidad'], ...contarPor(cont, 'producto', 'Sin producto'), []);
+  F.push(['Qué les interesa (respondieron en la semana)', 'Cantidad'], ...contarPor(resp, 'interes', 'Sin dato'), []);
+  F.push(['Ventas de la semana'], ['Fecha', 'Persona', 'Producto', 'Monto', 'Comisión', 'Estado'],
+    ...ventas.map(v => [fechaLargaCSV(v.fecha), v.contacto_nombre || '', v.producto, csvNum(v.monto), csvNum(comisionDe(v)), pvPagada(v) ? 'Pagada' : 'A pagar']), []);
+  F.push(['Contactos trabajados en la semana'], PV_COLUMNAS, ...trabajados.map(pvFilaContacto));
+  return F;
+}
+
 let registroCache = null;
 function vistaRegistro() {
   if (!registroCache) { api.registro().then(r => { registroCache = r || []; render(); }).catch(e => toast(e.message)); return '<div class="vacio">Cargando…</div>'; }
   return `<div class="cabecera"><div><h1>Registro</h1><p class="muted small">Quién hizo qué y cuándo (últimos 200 movimientos, hora de Argentina).</p></div><button class="btn chico" data-act="recargarRegistro">Actualizar</button></div>
-  <div class="card">${registroCache.length ? registroCache.map(r => `<div class="log"><time>${esc(fmtHora(r.cuando))}</time><div><b style="font-weight:600">${esc(r.persona_nombre || 'Sistema')}</b> ${esc(r.tabla === 'valores' && r.accion === 'creó' ? 'cargó' : r.tabla === 'roca_semanas' ? 'marcó' : r.accion)} <span class="muted">${esc({ tareas: 'la tarea', rocas: 'la roca', ideas: 'la idea', valores: 'el número', roca_semanas: 'el semáforo', personas: 'a', metricas: 'el número', areas: 'el área', fondos: 'el fondo', vision: 'la', config_analista: 'la configuración del analista', cerebro: 'el cerebro' }[r.tabla] || r.tabla)}</span> ${esc(r.descripcion || '')}</div></div>`).join('') : '<div class="vacio">Todavía no hay movimientos.</div>'}</div>`;
+  <div class="card">${registroCache.length ? registroCache.map(r => `<div class="log"><time>${esc(fmtHora(r.cuando))}</time><div><b style="font-weight:600">${esc(r.persona_nombre || 'Sistema')}</b> ${esc(r.tabla === 'valores' && r.accion === 'creó' ? 'cargó' : r.tabla === 'roca_semanas' ? 'marcó' : r.accion)} <span class="muted">${esc({ tareas: 'la tarea', rocas: 'la roca', ideas: 'la idea', valores: 'el número', roca_semanas: 'el semáforo', personas: 'a', metricas: 'el número', areas: 'el área', fondos: 'el fondo', vision: 'la', config_analista: 'la configuración del analista', cerebro: 'el cerebro', postventa_contactos: 'el contacto', postventa_ventas: 'la venta de postventa', postventa_config: 'la', postventa_pagos: '' }[r.tabla] || r.tabla)}</span> ${esc(r.descripcion || '')}</div></div>`).join('') : '<div class="vacio">Todavía no hay movimientos.</div>'}</div>`;
 }
 
 /* ---------- Reset semanal ---------- */
@@ -817,31 +1097,31 @@ function vistaReset() {
 
 /* =================== Layout =================== */
 function navItems() {
-  return Object.entries(VISTAS).filter(([, v]) => !v.admin || esAdmin()).filter(([k]) => k !== 'scorecard' || S.db.metricas.length || esAdmin());
+  return Object.entries(VISTAS).filter(([k]) => puedeVer(k)).filter(([k]) => k !== 'scorecard' || S.db.metricas.length || esAdmin());
 }
 function render() {
   if (!S.yo) return;
   const v = S.db.vision[0] || {};
-  const vista = VISTAS[S.vista] && (!VISTAS[S.vista].admin || esAdmin()) ? S.vista : 'hoy';
+  const vista = puedeVer(S.vista) ? S.vista : (esPostventa() ? 'postventa' : 'hoy');
   S.vista = vista;
-  const cuerpo = { hoy: vistaHoy, reset: vistaReset, rocas: vistaRocas, scorecard: vistaScorecard, tareas: vistaTareas, ideas: vistaIdeas, vision: vistaVision, equipo: vistaEquipo, ajustes: vistaAjustes, registro: vistaRegistro, ventas: vistaVentas, asistente: vistaAsistente }[vista]();
-  const abajo = esAdmin() ? ['hoy', 'tareas', 'rocas', 'reset'] : ['hoy', 'tareas', 'rocas', 'ideas'];
+  const cuerpo = { hoy: vistaHoy, reset: vistaReset, rocas: vistaRocas, scorecard: vistaScorecard, tareas: vistaTareas, ideas: vistaIdeas, vision: vistaVision, equipo: vistaEquipo, ajustes: vistaAjustes, registro: vistaRegistro, ventas: vistaVentas, asistente: vistaAsistente, postventa: vistaPostventa }[vista]();
+  const abajo = esPostventa() ? [] : esAdmin() ? ['hoy', 'tareas', 'rocas', 'reset'] : ['hoy', 'tareas', 'rocas', 'ideas'];
   const demo = api.modo === 'demo' ? `<div class="demo-bar"><b>Modo prueba</b> · datos de ejemplo en este navegador · Ver como:
-    <select data-act-change="verComo" aria-label="Ver como">${[['demo-malena', 'Malena (admin)'], ['demo-asistente', 'Asistente (equipo)']].map(([u, l]) => `<option value="${u}" ${api.usuarioActual() === u ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select data-act-change="verComo" aria-label="Ver como">${[['demo-malena', 'Malena (admin)'], ['demo-asistente', 'Asistente (equipo)'], ['demo-postventa', 'Sofi (postventa)']].map(([u, l]) => `<option value="${u}" ${api.usuarioActual() === u ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <button class="link" data-act="reiniciarDemo">Reiniciar datos</button></div>` : '';
   const scroll = window.scrollY, mismaVista = document.body.dataset.vista === vista;
   $('#app').innerHTML = `<div class="layout">
     <aside class="side"><div class="marca"><div class="monograma">M</div><div><b>Malenity OS</b><small>Malenity World</small></div></div>
       ${navItems().map(([k, x]) => `${k === 'ajustes' ? '<div class="nav-sep"></div>' : ''}<button class="nav-item ${k === vista ? 'activo' : ''}" data-ir="${k}">${icono(k)}${x.t}</button>`).join('')}
-      <div class="side-card"><span class="flecha">${icono('flecha')}</span><b>Llevalo en el celular</b>Abrí este link en el celu, tocá Compartir y elegí “Agregar a inicio”.</div>
-      <div class="side-pie"><div class="quien">${esc(S.yo.nombre)}</div><div class="muted tiny">${esAdmin() ? 'Administradora' : esc(S.yo.puesto || 'Equipo')}</div>${api.modo !== 'demo' ? '<button class="link" data-act="salir">Salir</button>' : ''}</div></aside>
+      ${esPostventa() ? '' : `<div class="side-card"><span class="flecha">${icono('flecha')}</span><b>Llevalo en el celular</b>Abrí este link en el celu, tocá Compartir y elegí “Agregar a inicio”.</div>`}
+      <div class="side-pie"><div class="quien">${esc(S.yo.nombre)}</div><div class="muted tiny">${esAdmin() ? 'Administradora' : esPostventa() ? 'Postventa' : esc(S.yo.puesto || 'Equipo')}</div>${api.modo !== 'demo' ? '<button class="link" data-act="salir">Salir</button>' : ''}</div></aside>
     <main class="main">${demo}
-      <div class="topbar"><div class="vision-bar ${S.visionAbierta ? 'abierta' : ''}"><button data-act="toggleVision" aria-expanded="${S.visionAbierta}"><span class="vb-tag">Visión</span><span class="vb-txt"><b>1 año:</b> ${esc(v.meta_1_anio || '—')} &nbsp;·&nbsp; <b>3 años:</b> ${esc(v.meta_3_anios || '—')}</span></button></div>
-        <form class="buscar" data-form="buscar" role="search"><button type="button" data-act="abrirBuscar" aria-label="Buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><input name="q" placeholder="Buscar tareas…" value="${esc(S.ui.tareas.texto || '')}" aria-label="Buscar tareas"></form>
+      <div class="topbar">${esPostventa() ? `<div style="flex:1"></div>` : `<div class="vision-bar ${S.visionAbierta ? 'abierta' : ''}"><button data-act="toggleVision" aria-expanded="${S.visionAbierta}"><span class="vb-tag">Visión</span><span class="vb-txt"><b>1 año:</b> ${esc(v.meta_1_anio || '—')} &nbsp;·&nbsp; <b>3 años:</b> ${esc(v.meta_3_anios || '—')}</span></button></div>
+        <form class="buscar" data-form="buscar" role="search"><button type="button" data-act="abrirBuscar" aria-label="Buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><input name="q" placeholder="Buscar tareas…" value="${esc(S.ui.tareas.texto || '')}" aria-label="Buscar tareas"></form>`}
         <div class="avatar-top" title="${esc(S.yo.nombre)}">${esc(inicial(S.yo.nombre))}</div></div>
       <div class="contenido">${cuerpo}</div></main>
-    ${vista !== 'asistente' ? `<button class="fab" data-ir="asistente" aria-label="Abrir el asistente">${icono('chat')}</button>` : ''}
-    <nav class="bottom">${abajo.map(k => `<button class="${k === vista ? 'activo' : ''}" data-ir="${k}">${icono(k)}${k === 'reset' ? 'Reset' : VISTAS[k].t}</button>`).join('')}<button class="${abajo.includes(vista) ? '' : 'activo'}" data-act="hoja">${icono('mas')}Más</button></nav>
+    ${vista !== 'asistente' && !esPostventa() ? `<button class="fab" data-ir="asistente" aria-label="Abrir el asistente">${icono('chat')}</button>` : ''}
+    ${esPostventa() ? '' : `<nav class="bottom">${abajo.map(k => `<button class="${k === vista ? 'activo' : ''}" data-ir="${k}">${icono(k)}${k === 'reset' ? 'Reset' : VISTAS[k].t}</button>`).join('')}<button class="${abajo.includes(vista) ? '' : 'activo'}" data-act="hoja">${icono('mas')}Más</button></nav>`}
     ${S.hoja ? `<div class="modal-fondo" data-act="cerrarHoja" style="align-items:flex-end;background:rgba(18,16,25,.35)"></div><div class="hoja">${navItems().filter(([k]) => !abajo.includes(k)).map(([k, x]) => `<button class="nav-item ${k === vista ? 'activo' : ''}" data-ir="${k}">${icono(k)}${x.t}</button>`).join('')}
       <div class="nav-sep"></div><div class="small muted" style="padding:4px 12px">${esc(S.yo.nombre)}</div>${api.modo !== 'demo' ? '<button class="nav-item" data-act="salir">Salir</button>' : ''}</div>` : ''}
   </div>`;
@@ -1045,7 +1325,7 @@ function formPersona(p = {}) {
       { k: 'email', l: 'Mail para entrar', tipo: 'email' },
       { k: 'estado', l: 'Estado', tipo: 'select', ops: [['activa', 'Activa'], ['a_contratar', 'A contratar'], ['inactiva', 'Inactiva (no puede entrar)']] },
     ].concat(yoMisma ? [] : [
-      { k: 'rol', l: 'Permisos', tipo: 'select', ops: [['equipo', 'Equipo: sus tareas, rocas, visión, ideas y sus números'], ['admin', 'Administradora: ve y edita todo']] },
+      { k: 'rol', l: 'Permisos', tipo: 'select', ops: [['equipo', 'Equipo: sus tareas, rocas, visión, ideas y sus números'], ['postventa', 'Asistente de postventa: ve solo Postventa'], ['admin', 'Administradora: ve y edita todo']] },
       { k: 've_plata', l: 'Puede ver la plata (ganancia neta y fondos)', tipo: 'check' },
     ]).concat([{ k: 'orden', l: 'Orden', tipo: 'number' }]),
     guardar: (v) => { if (v.email) v.email = v.email.toLowerCase(); return hacer(() => p.id ? api.actualizar('personas', p.id, v) : api.insertar('personas', v), 'Persona guardada'); },
@@ -1130,6 +1410,26 @@ const ACC = {
   editarPersona(d) { formPersona(persona(d.id)); },
   editarVision() { formVision(); },
   toggleVision() { S.visionAbierta = !S.visionAbierta; render(); },
+  pvToggleMasiva() { S.ui.pv.masiva = !S.ui.pv.masiva; render(); },
+  pvCargarMasiva() { pvCargarMasiva((document.getElementById('pv-masiva-txt') || {}).value); },
+  async pvVender(d) {
+    const monto = Number((document.querySelector(`[data-pv-venta-monto="${d.id}"]`) || {}).value);
+    const producto = (document.querySelector(`[data-pv-venta-prod="${d.id}"]`) || {}).value;
+    if (!monto || monto <= 0) { toast('Poné el monto de la venta'); return; }
+    const c = pvContactos().find(x => x.id === d.id);
+    try { const v = await api.insertar('postventa_ventas', { contacto_id: d.id, contacto_nombre: c ? c.nombre : null, producto, monto }); S.db.postventa_ventas.unshift(v); render(); toast('Venta registrada'); }
+    catch (e) { toast('No se pudo registrar: ' + (e.message || e)); }
+  },
+  pvQuitarTambien(d) { const c = pvContactos().find(x => x.id === d.id); if (c) pvActualizar(c.id, { tambien_compro: (c.tambien_compro || []).filter(p => p !== d.p) }); },
+  async pvPagar() {
+    if (!S.ui.pv.confirmarPago) { S.ui.pv.confirmarPago = true; render(); clearTimeout(S.ui.pv.tPago); S.ui.pv.tPago = setTimeout(() => { S.ui.pv.confirmarPago = false; if (S.vista === 'postventa') render(); }, 8000); return; }
+    S.ui.pv.confirmarPago = false;
+    await hacer(() => api.rpc('postventa_marcar_pagadas'), 'Comisiones marcadas como pagadas');
+  },
+  pvDescargarSemana() { if (!esAdmin()) return; const l = S.ui.pv.semana || pvSemanas()[0]; descargarCSV(`postventa-semana-${l}.csv`, pvReporteSemana(l)); },
+  pvDescargarBase() { if (!esAdmin()) return; descargarCSV(`postventa-base-${hoyISO()}.csv`, [PV_COLUMNAS, ...pvContactos().map(pvFilaContacto)]); },
+  async pvBorrarContacto(d) { const c = pvContactos().find(x => x.id === d.id); if (c && await confirmar(`Se borra “${c.nombre}” para siempre.`, 'Borrar')) hacer(() => api.borrar('postventa_contactos', d.id), 'Contacto borrado'); },
+  async pvBorrarVenta(d) { if (await confirmar('Se borra esta venta y su comisión.', 'Borrar')) hacer(() => api.borrar('postventa_ventas', d.id), 'Venta borrada'); },
   chatNuevo() { CHAT.mensajes = []; CHAT.error = ''; guardarChat(); render(); },
   chatSugerencia(d) { const ta = document.querySelector('.chat-form textarea'); if (d.t.includes('…')) { ta.value = d.t.replace('…', ''); ta.focus(); } else enviarChat(d.t); },
   chatAprobar(d) { aprobarPropuesta(+d.i); },
@@ -1160,7 +1460,21 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (el && ACC[el.dataset.act] && !el.closest('#modal-raiz')) { e.preventDefault(); ACC[el.dataset.act](el.dataset, el); }
 });
+let pvTimer;
+document.addEventListener('input', (e) => {
+  if (e.target.dataset.pvf === 'q') { clearTimeout(pvTimer); pvTimer = setTimeout(() => { S.ui.pv.q = e.target.value; render(); const el = document.getElementById('pv-buscar'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 250); }
+});
 document.addEventListener('change', async (e) => {
+  const t = e.target, ds = t.dataset;
+  if (ds.pvf && ds.pvf !== 'q') { S.ui.pv[ds.pvf] = t.value; render(); return; }
+  if (ds.pvCheck) { pvActualizar(ds.id, { [ds.pvCheck]: t.checked }); return; }
+  if (ds.pvCampo) {
+    if (ds.pvCampo === 'nombre' && !t.value.trim()) { t.value = (pvContactos().find(x => x.id === ds.id) || {}).nombre || ''; return; }
+    if (ds.pvCampo === 'telefono') { const d = digitos(t.value); if (d && pvContactos().some(c => c.id !== ds.id && digitos(c.telefono) === d)) { toast('Ya hay otro contacto con ese teléfono'); t.value = (pvContactos().find(x => x.id === ds.id) || {}).telefono || ''; return; } }
+    pvActualizar(ds.id, { [ds.pvCampo]: t.value.trim() === '' ? null : t.value.trim() }, 'Guardado'); return;
+  }
+  if (t.matches('[data-pv-tambien]')) { const c = pvContactos().find(x => x.id === ds.id); if (c && t.value) pvActualizar(c.id, { tambien_compro: [...(c.tambien_compro || []), t.value] }); return; }
+  if (t.matches('[data-pv-pct]')) { const v = Number(t.value); if (!(v >= 0 && v <= 100)) { toast('El porcentaje va de 0 a 100'); return; } hacer(() => api.actualizar('postventa_config', 1, { comision_pct: v, actualizado_en: new Date().toISOString() }), `Comisión: ${v}% para las ventas nuevas`); return; }
   const f = e.target.dataset.filtro;
   if (f) { const [a, b] = f.split('.'); S.ui[a][b] = e.target.value; render(); return; }
   const n = e.target.dataset.nota;
@@ -1170,6 +1484,11 @@ document.addEventListener('change', async (e) => {
   if (a === 'verComo') { api.cambiarUsuario(e.target.value); S.yoId = await api.vincular(); await refrescar(); S.vista = 'hoy'; render(); }
 });
 document.addEventListener('submit', async (e) => {
+  if (e.target.dataset.form === 'pvAlta') {
+    e.preventDefault(); const f = e.target.elements;
+    const ok = await pvAgregar({ nombre: f.nombre.value.trim(), telefono: f.telefono.value.trim() || null, segmento: f.segmento.value, producto: f.producto.value || null });
+    if (ok) e.target.reset(); return;
+  }
   if (e.target.dataset.form === 'chat') { e.preventDefault(); const ta = e.target.elements.t; const v = ta.value; ta.value = ''; enviarChat(v); return; }
   if (e.target.dataset.form === 'buscar') {
     e.preventDefault();
@@ -1254,7 +1573,8 @@ async function iniciar() {
     if (!S.yoId) { pantallaSinAcceso(u.email); return; }
     await refrescar();
     if (!S.yo) { pantallaSinAcceso(u.email); return; }
-    const h = location.hash.slice(1); if (VISTAS[h]) S.vista = h;
+    const h = location.hash.slice(1); if (puedeVer(h)) S.vista = h;
+    if (esPostventa()) S.vista = 'postventa';
     render();
   } catch (e) {
     console.error(e);
